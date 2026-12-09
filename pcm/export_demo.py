@@ -1,6 +1,7 @@
 """Write a static, clickable copy of the command view (no server needed).
 
-    python -m pcm.seed --hospitals 120
+    python -m pcm.seed_network          # realistic 49-hospital network
+    # or: python -m pcm.seed --hospitals 120
     python -m pcm.export_demo out/demo
 
 The folder holds index.html, the view's CSS and JS, and feed.json (the group
@@ -22,7 +23,7 @@ HERE = Path(__file__).parent
 PAGE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PrecisionCare OS demo</title>
-<meta name="claude:search" content="A clickable demo of PrecisionCare OS, hospital performance and safety software, showing a made-up chain of 120 hospitals. One big group score sits on top; click to drill into each hospital, its departments and every KPI. Coloured tiles, a dot strip of all hospitals, bullet graphs and a slide-out KPI panel, like an executive dashboard.">
+<meta name="claude:search" content="A clickable demo of PrecisionCare OS, hospital performance and safety software, showing a made-up hospital network (49 hospitals across India, 49 departments, NABH quality indicators). One big group score sits on top; click to drill into each hospital, its departments and every KPI. Coloured tiles, a dot strip of all hospitals, bullet graphs and a slide-out KPI panel, like an executive dashboard.">
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="command.css">
 </head><body class="cv-page">
 <header class="top"><span class="brand">PrecisionCare OS <span class="tag">demo · made-up data</span></span>

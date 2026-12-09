@@ -33,3 +33,12 @@ These are engineering choices the pilot should calibrate. None is doctrine.
 | Unanswered flag reaches the brief after | 72 h | `morning_brief()` |
 | Brief length | 5 items for the group CEO, 10 for a director | `morning_brief()` |
 | Ranking | Gate status, then shortfall from own targets, then grade | `rank_worst_first()` |
+
+## KPI catalogue (pcm/catalogue.py)
+
+| Item | Status |
+|---|---|
+| Demo network is fictional ("Nirvaha Health Network", 49 hospitals, ~14,850 beds); no real hospital or site names, so invented scores are never attached to real places | Chosen |
+| 49 departments; all 32 NABH 6th-edition organisational KPIs and 18 speciality KPIs mapped to departments, plus guideline (Core) and hospital-set KPIs | Chosen |
+| NABH KPI list taken from secondary summaries; verify wording and formulas against the official NABH 6th-edition guidebook before a pilot | Open |
+| All targets and floors are illustrative; each hospital's HOD and quality head propose, director approves | Open (set in pilot) |

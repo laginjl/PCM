@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from . import scoring as sc
 from . import services as sv
+from .catalogue import HOSPITAL_TYPES, TEMPLATE_LABELS
 from .models import Incident, Kpi, Unit, User
 
 TREND_MONTHS = 3
@@ -40,7 +41,7 @@ def _node(u: sc.UnitScore, units: dict[int, Unit], kpis: dict[int, Kpi], trend: 
     unit = units[u.unit_id]
     d = {
         "id": u.unit_id, "name": u.name, "level": unit.level, "region": unit.region, "city": unit.city,
-        "template": unit.template,
+        "template": unit.template, "kind": unit.kind, "beds": unit.beds,
         "grade": _r(u.grade), "band": [_r(u.band[0]), _r(u.band[1])] if u.band else None,
         "tier": sc.tier(u.grade), "reliable": u.reliable,
         "completeness": _r(u.completeness, 3),
@@ -62,6 +63,7 @@ def _node(u: sc.UnitScore, units: dict[int, Unit], kpis: dict[int, Kpi], trend: 
                 "target": meta.target, "floor": meta.floor, "lower_is_better": meta.lower_is_better,
                 "value": _r(k.value, 2), "score": _r(k.x, 3), "state": k.state, "volume": k.volume,
                 "min_volume": meta.min_volume, "illustrative": meta.illustrative,
+                "cls": meta.kpi_class, "ref": meta.standard,
                 "owner": meta.owner.name if meta.owner else None,
                 "trend": trend.get(("k", k.kpi_id), []),
             })
@@ -154,6 +156,7 @@ def tree(db: Session, user: User, period: str | None = None, at: datetime | None
         "generated": at.isoformat(timespec="minutes"), "period": period, "periods": periods,
         "pillars": [{"key": p, "label": sc.PILLAR_LABELS[p]} for p in sc.PILLARS],
         "tiers": sc.TIERS, "reliable_completeness": sc.RELIABLE_COMPLETENESS,
+        "templates": TEMPLATE_LABELS, "kinds": {k: v["label"] for k, v in HOSPITAL_TYPES.items()},
         "user": {"name": user.name, "role": user.role},
         "attention": _attention(db, root, units, trend, at),
         "root": _node(root, units, kpis, trend),

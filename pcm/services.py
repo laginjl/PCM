@@ -118,12 +118,25 @@ def aggregate(kpi: Kpi, values: list[float]) -> float | None:
     return statistics.median(values) if kpi.aggregation == "median" else statistics.fmean(values)
 
 
+def is_due(kpi: Kpi, period: str, at: datetime | None = None) -> bool:
+    """Whether a KPI with no entries counts as overdue yet.
+
+    Closed months: always. The open month: daily KPIs after day 1, weekly after
+    day 7, monthly only once the month closes.
+    """
+    at = at or now()
+    if period != period_of(at):
+        return period < period_of(at)
+    freq = getattr(kpi, "frequency", None) or "daily"
+    return {"daily": at.day > 1, "weekly": at.day > 7}.get(freq, False)
+
+
 def kpi_view(db: Session, kpi: Kpi, period: str, entries: list[Entry] | None = None,
              incidents: list[Incident] | None = None) -> KpiView:
     if entries is None:
         entries = current_entries(db, [kpi.id], period)
     na = kpi.not_applicable or kpi.pillar in (kpi.unit.na_pillars or [])
-    state = sc.kpi_state(len(entries), kpi.min_volume, not_applicable=na)
+    state = sc.kpi_state(len(entries), kpi.min_volume, not_applicable=na, due=is_due(kpi, period))
     value = aggregate(kpi, [e.value for e in entries])
     x = sc.normalise(value, kpi.target, kpi.floor) if state == "submitted" else None
     tier = max((e.trust_tier for e in entries), default=kpi.trust_tier)
@@ -202,7 +215,7 @@ def _score_bulk(db: Session, root: Unit, period: str, at: datetime) -> sc.UnitSc
             for k in kpis_by_unit.get(u.id, []):
                 es = vals.get(k.id, [])
                 na = k.not_applicable or k.pillar in (u.na_pillars or [])
-                state = sc.kpi_state(len(es), k.min_volume, not_applicable=na)
+                state = sc.kpi_state(len(es), k.min_volume, not_applicable=na, due=is_due(k, period, at))
                 value = aggregate(k, [e.value for e in es])
                 x = sc.normalise(value, k.target, k.floor) if state == "submitted" else None
                 tier = max((e.trust_tier for e in es), default=k.trust_tier)

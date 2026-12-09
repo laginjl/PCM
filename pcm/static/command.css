@@ -190,3 +190,6 @@ body.cv-page main{max-width:1240px}
 @media (max-width:600px){.cv-hero-main,.cv-gate,.cv-sec{padding:1rem}.cv-pillar{grid-template-columns:minmax(0,1fr) 2.8rem}.cv-pillar .cv-bar{grid-column:1/-1;grid-row:2}
   .cv-krow{grid-template-columns:minmax(0,1fr) 5.5rem}.cv-krow .cv-bullet{grid-column:1/-1;grid-row:2}
   .cv-tiles{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}}
+.cv-cls{display:inline-block;font-size:.68rem;font-weight:700;padding:.02rem .4rem;border-radius:4px;margin-right:.4rem;background:var(--track);color:var(--muted);vertical-align:1px}
+.cv-cls.nabh{background:var(--blue-soft);color:var(--blue)}
+.cv-cls.core{background:color-mix(in srgb,var(--good) 12%,transparent);color:var(--good-ink)}

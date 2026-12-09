@@ -99,16 +99,19 @@
     let sub;
     if (n.level === 'group') {
       const regions = new Set(kids.map(k => k.region).filter(Boolean));
-      sub = `${plural(kids.length, 'hospital')}${regions.size ? ' · ' + plural(regions.size, 'region') : ''} · ${mon(D.period)}`;
+      const beds = kids.reduce((a, k) => a + (k.beds || 0), 0), depts = kids.reduce((a, k) => a + (k.children || []).length, 0);
+      sub = [plural(kids.length, 'hospital'), beds ? beds.toLocaleString('en-IN') + ' beds' : '', depts ? depts.toLocaleString('en-IN') + ' departments' : '',
+        regions.size ? plural(regions.size, 'region') : '', mon(D.period)].filter(Boolean).join(' · ');
     } else if (n.level === 'hospital') {
       const sib = parentOf[n.id] != null ? byId[parentOf[n.id]].children.filter(c => c.grade != null).sort((a, b) => b.grade - a.grade) : [];
       const rank = sib.findIndex(s => s.id === n.id) + 1;
       const reg = sib.filter(s => s.region && s.region === n.region);
       const rrank = reg.findIndex(s => s.id === n.id) + 1;
-      sub = [n.city, n.region && n.region + ' region', rank ? `ranked ${rank} of ${sib.length} in the group` : '',
+      sub = [n.kind && (D.kinds || {})[n.kind], n.beds && n.beds + ' beds', n.city, rank ? `ranked ${rank} of ${sib.length} in the group` : '',
         rrank && reg.length > 1 ? `${rrank} of ${reg.length} in ${n.region}` : '', mon(D.period)].filter(Boolean).join(' · ');
     } else {
-      sub = `${plural((n.kpis || []).length, 'KPI')} · ${mon(D.period)}`;
+      const nabh = (n.kpis || []).filter(k => k.cls === 'NABH' || k.cls === 'NABH-S').length;
+      sub = [(D.templates || {})[n.template], plural((n.kpis || []).length, 'KPI'), nabh ? nabh + ' set by NABH' : '', mon(D.period)].filter(Boolean).join(' · ');
     }
     const b = n.band, g = n.grade;
     const zones = D.tiers.slice().reverse().map((t, i, a) => {
@@ -188,10 +191,11 @@
     else s.sort((a, b) => a.name.localeCompare(b.name));
     return s;
   }
+  const facet = k => k.level === 'hospital' ? k.region : ((D.templates || {})[k.template] || k.template);
   function filtered(kids) {
     const q = ui.q.trim().toLowerCase();
-    return kids.filter(k => (ui.region === 'All' || k.region === ui.region) &&
-      (!q || (k.name + ' ' + (k.city || '') + ' ' + (k.region || '')).toLowerCase().includes(q)));
+    return kids.filter(k => (ui.region === 'All' || facet(k) === ui.region) &&
+      (!q || (k.name + ' ' + (k.city || '') + ' ' + (facet(k) || '')).toLowerCase().includes(q)));
   }
   function tile(k, i, big) {
     const t = k.tier || '';
@@ -199,7 +203,8 @@
     const d = delta(k.trend);
     const flag = k.gate.status === 'breach' ? `<span class="cv-flag breach" title="${plural(k.gate.breach, 'critical event')} overdue">${ICON.breach}</span>`
       : k.gate.status === 'open' ? `<span class="cv-flag open" title="${plural(k.gate.open, 'critical event')} open">${ICON.open}</span>` : '';
-    const loc = k.level === 'hospital' ? [k.city, k.region].filter(Boolean).join(' · ') : (k.kpis ? plural(k.kpis.length, 'KPI') : '');
+    const loc = k.level === 'hospital' ? [k.city, k.beds ? k.beds + ' beds' : k.region].filter(Boolean).join(' · ')
+      : [facet(k), k.kpis ? plural(k.kpis.length, 'KPI') : ''].filter(Boolean).join(' · ');
     const mini = big ? `<div class="cv-mini">${D.pillars.map(p => {
       const v = k.pillars[p.key];
       return `<div><span>${esc(p.label.split(' ')[0])}</span><div class="cv-bar">${v == null ? '' : `<i data-w="${Math.max(1, v * 100)}%"></i>`}</div><b>${v == null ? '–' : Math.round(v * 100)}</b></div>`;
@@ -216,7 +221,7 @@
     const flag = k.gate.status === 'breach' ? `<span class="cv-flag-i" style="color:${css('--crit')}" title="Critical event overdue">${ICON.breach.replace('<svg', '<svg class="f"')}</span>`
       : k.gate.status === 'open' ? `<span style="color:${css('--warn')}" title="Critical event open">${ICON.open.replace('<svg', '<svg class="f"')}</span>` : '<span></span>';
     return `<button class="cv-lrow ${t}" data-go="${k.id}" style="--d:${Math.min(i * 8, 400)}ms">
-      <span class="nm">${esc(k.name)}<small>${esc(k.region || '')}</small></span>
+      <span class="nm">${esc(k.name)}<small>${esc(facet(k) || '')}</small></span>
       <span class="cv-rb">${b ? `<span class="b" style="left:${b[0]}%;width:${b[1] - b[0]}%;background:${tierColor(t)}"></span>` : ''}${k.grade != null ? `<span class="m" style="left:${k.grade}%;background:${tierColor(t)}"></span>` : ''}</span>
       <span class="g">${f0(k.grade)}</span><span class="tl">${t ? ICON[t] + TIER[t] : ''}</span>${flag}</button>`;
   }
@@ -255,15 +260,16 @@
   function kidsSection(n) {
     const kids = n.children || [];
     const lvl = LEVEL[n.level];
-    if (n.level === 'hospital') {
+    if (n.level === 'hospital' && kids.length <= 8) {
       return `<section class="cv-kids"><div class="cv-kids-head"><h2>${plural(kids.length, 'department')}</h2>${legend()}</div>
         <div class="cv-tiles" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr));margin-top:.8rem">${sorted(kids).map((k, i) => tile(k, i, true)).join('')}</div></section>`;
     }
-    const regions = ['All', ...Array.from(new Set(kids.map(k => k.region).filter(Boolean))).sort()];
+    const regions = ['All', ...Array.from(new Set(kids.map(facet).filter(Boolean))).sort()];
+    if (!regions.includes(ui.region)) ui.region = 'All';
     return `<section class="cv-kids cv-card cv-sec"><div class="cv-kids-head"><h2>${plural(kids.length, lvl)}, at a glance</h2>${legend()}</div>
       ${strip(kids)}
       <div class="cv-controls">
-        <input type="search" id="cv-q" placeholder="Search ${lvl}s or cities" value="${esc(ui.q)}" aria-label="Search">
+        <input type="search" id="cv-q" placeholder="Search ${lvl}s${n.level === 'group' ? ' or cities' : ''}" value="${esc(ui.q)}" aria-label="Search">
         ${regions.length > 2 ? regions.map(r => `<button class="cv-chip" data-region="${esc(r)}" aria-pressed="${ui.region === r}">${esc(r)}</button>`).join('') : ''}
         <select id="cv-sort" aria-label="Sort">${[['attention', 'Needs attention first'], ['low', 'Lowest grade first'], ['high', 'Highest grade first'], ['fall', 'Biggest fall first'], ['name', 'Name A–Z']]
           .map(([v, l]) => `<option value="${v}"${ui.sort === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
@@ -293,13 +299,18 @@
       ${groups.map(g => `<div class="cv-kgroup"><h3>${esc(g.p.label)}</h3>${g.ks.map(kpiRow).join('')}</div>`).join('')}</section>`;
   }
   const fmtV = (v, u) => v == null ? '–' : (Math.abs(v) >= 100 ? Math.round(v) : +v.toFixed(1)) + (u === '%' ? '%' : u ? ' ' + u : '');
+  const CLS = { 'NABH': 'NABH', 'NABH-S': 'NABH speciality', 'Core': 'Guideline', 'Hosp': 'Hospital' };
+  const CLS_NOTE = { 'NABH': 'One of the 32 KPIs every NABH-accredited hospital must monitor.',
+    'NABH-S': 'One of the 18 NABH speciality indicators.', 'Core': 'Widely used clinical or regulatory indicator.',
+    'Hosp': 'Set by the hospital for its own priorities.' };
+  const clsBadge = k => k.cls ? `<span class="cv-cls ${k.cls === 'NABH' || k.cls === 'NABH-S' ? 'nabh' : k.cls.toLowerCase()}">${CLS[k.cls] || esc(k.cls)}</span>` : '';
   const STATE = { insufficient: 'Too few cases', overdue: 'No entries yet', not_applicable: 'Not applicable', not_due: 'Not due' };
   function kpiRow(k) {
     const s = k.score, at = s === 0;
     const bar = s == null ? `<span class="cv-state">${STATE[k.state] || k.state}${k.value != null ? ' · ' + fmtV(k.value, k.unit) : ''}</span>`
       : `<div class="fill" data-w="${Math.max(1, s * 100)}%"></div><div class="mk" style="left:0" data-l="${s * 100}%"></div>`;
     return `<button class="cv-krow${at ? ' floor' : ''}" data-kpi="${k.id}">
-      <span class="nm">${esc(k.name)}<small>${esc(k.code)}${k.owner ? ' · ' + esc(k.owner) : ''}</small></span>
+      <span class="nm">${esc(k.name)}<small>${clsBadge(k)}${esc(k.code)}</small></span>
       <span class="cv-bullet">${s == null ? '' : '<span class="tr"></span>'}${bar}<span class="ends"><span>limit ${fmtV(k.floor, k.unit)}</span><span>target ${fmtV(k.target, k.unit)}</span></span></span>
       <span class="v">${s == null ? '–' : fmtV(k.value, k.unit)}<small>${s == null ? '' : at ? 'at the safe limit' : Math.round(s * 100) + ' / 100'}</small></span></button>`;
   }
@@ -319,6 +330,7 @@
       <dl><dt>Target</dt><dd>${fmtV(k.target, k.unit)} (${k.lower_is_better ? 'lower is better' : 'higher is better'})</dd>
       <dt>Safe limit</dt><dd>${fmtV(k.floor, k.unit)}. At or beyond it the KPI scores zero.</dd>
       <dt>This month</dt><dd>${fmtV(k.value, k.unit)} from ${plural(k.volume, 'entry')} (needs ${k.min_volume})</dd>
+      <dt>Source</dt><dd>${clsBadge(k)}${esc(k.ref || '–')}${CLS_NOTE[k.cls] ? '<br><span class="cv-note" style="margin:0">' + CLS_NOTE[k.cls] + '</span>' : ''}</dd>
       <dt>Owner</dt><dd>${esc(k.owner || '–')}</dd>
       <dt>Status</dt><dd>${k.illustrative ? 'Illustrative target, awaiting sign-off by the HOD and quality head' : 'Ratified'}</dd></dl>
       ${STATIC ? '<p class="cv-note">In the live system this opens every entry, who made it, and every correction.</p>' : `<a class="btn" href="/kpi/${k.id}">Open full record</a>`}`;
