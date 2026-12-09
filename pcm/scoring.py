@@ -32,6 +32,20 @@ REVIEW_DEADLINE = timedelta(days=7)
 # DEFAULT: completeness below this greys the grade out as "not reliable".
 RELIABLE_COMPLETENESS = 0.80
 
+# DEFAULT: verdict tiers for a grade. Shown with an icon and a word, never colour alone.
+TIERS = [
+    {"key": "strong", "label": "On track", "min": 85},
+    {"key": "watch", "label": "Watch", "min": 70},
+    {"key": "act", "label": "Act now", "min": 0},
+]
+
+
+def tier(grade: float | None) -> str | None:
+    """Verdict tier for a grade (None when there is no grade)."""
+    if grade is None:
+        return None
+    return next(t["key"] for t in TIERS if grade >= t["min"])
+
 
 # ---------------------------------------------------------------- KPI level
 
@@ -244,10 +258,18 @@ def roll_up(unit_id: int, name: str, children: list[UnitScore], weights: Mapping
     if grade is None:
         b = None
     else:
-        # DEFAULT: mean child half-width (the widest child made every parent look as
-        # uncertain as its worst department). Calibrate in the pilot.
-        halves = [(c.band[1] - c.band[0]) / 2 for c in children if c.band]
-        half = sum(halves) / len(halves) if halves else 10.0
+        # DEFAULT: children's uncertainties combine like independent errors, so a
+        # parent built from many units is surer than any one of them:
+        # half = sqrt(sum((w_i * h_i)^2)) / sum(w_i), with w_i the child's mean lambda.
+        # A 1-point floor allows for errors the units share. Calibrate in the pilot.
+        parts = []
+        for c in children:
+            if c.band:
+                lam = lambdas.get(c.unit_id, {})
+                w = sum(lam.get(p, 1.0) for p in c.pillars) / len(c.pillars) if c.pillars else 1.0
+                parts.append((w, (c.band[1] - c.band[0]) / 2))
+        tw = sum(w for w, _ in parts)
+        half = max(1.0, math.sqrt(sum((w * h) ** 2 for w, h in parts)) / tw) if tw else 10.0
         b = (max(0.0, grade - half), min(100.0, grade + half))
     return UnitScore(unit_id, name, pv, grade, b, comp, gate, [], children)
 

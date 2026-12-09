@@ -35,6 +35,8 @@ class Unit(Base):
     level: Mapped[str] = mapped_column(String(20))  # group | hospital | department
     template: Mapped[str | None] = mapped_column(String(30))  # department template
     profile: Mapped[str | None] = mapped_column(String(20))  # corporate | trust | government
+    region: Mapped[str | None] = mapped_column(String(40))  # grouping for large chains (hospitals only)
+    city: Mapped[str | None] = mapped_column(String(60))
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("units.id"))
     weights: Mapped[dict] = mapped_column(JSON, default=dict)  # pillar weights used for this unit's grade
     lambdas: Mapped[dict] = mapped_column(JSON, default=dict)  # this unit's weight per pillar inside its parent

@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Command view · PrecisionCare OS{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/command.css">{% endblock %}
+{% block content %}
+<div id="pcm" class="cv" data-feed="/api/tree"><div class="cv-loading">Loading scores…</div></div>
+<script src="/static/command.js"></script>
+<script>document.body.classList.add('cv-page')</script>
+{% endblock %}

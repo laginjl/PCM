@@ -18,6 +18,10 @@ It replaces the three v1 formulas: Constitution S = 2K + A, the Map's dual pipel
 
 The pure engine is in `pcm/scoring.py`, and `tests/test_scoring.py` reproduces the v2.0 worked example.
 
+## The command view
+
+The first screen for the group CEO, hospital directors and HODs. It shows one big score for your scope, the safety gate, the five pillars, and a short "needs attention today" list. Below that are all your hospitals at once, as a dot strip and colour-coded tiles, with search, region filters and sort options. Click a hospital, then a department, then a KPI to drill down. Each level animates in. It is built to stay fast for chains of 150 or more hospitals. See [docs/DESIGN.md](docs/DESIGN.md) for the research behind it.
+
 ## What the MVP does
 
 | Area | Feature |
@@ -38,9 +42,11 @@ Roles: KPI owner, reviewer, HOD, quality head, hospital director, group CEO, aud
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-python -m pcm.seed                 # loads the synthetic demo group into pcm.db
+python -m pcm.seed                 # loads the synthetic demo group into pcm.db (3 hospitals)
+python -m pcm.seed --hospitals 120 # or a large chain, to see the command view at scale
 uvicorn pcm.app:app --reload       # open http://127.0.0.1:8000 and pick a demo user
-pytest                             # 18 tests
+pytest                             # 20 tests
+python -m pcm.export_demo demo     # optional: static, clickable copy of the command view
 ```
 
 Settings: `PCM_DATABASE_URL` (default `sqlite:///./pcm.db`; any SQLAlchemy URL works) and `PCM_SECRET` (session key, which must be set in any real deployment).
