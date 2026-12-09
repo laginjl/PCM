@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Sign in (demo)</h1>
+<p class="warn">Demo sign-in: choose any user to see PCM from their role. Replace with real authentication before a pilot.</p>
+<form method="post" action="/login">
+<select name="user_id" autofocus size="18">
+{% for u in users %}<option value="{{ u.id }}">{{ u.name }} — {{ ROLES[u.role] }} ({{ u.unit.name }})</option>{% endfor %}
+</select>
+<p><button>Sign in</button></p>
+</form>
+{% endblock %}

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "macros.html" import card %}
+{% block content %}
+<h1>Morning brief</h1>
+<p class="muted">{{ user.unit.name }} · {{ period }}</p>
+{{ card(score) }}
+{% if items %}
+<ol class="brief">
+{% for i in items %}<li class="r{{ i.rank }}"><a href="{{ i.link }}">{{ i.text }}</a></li>{% endfor %}
+</ol>
+{% else %}
+<p class="quiet">Nothing needs your attention this morning.</p>
+{% endif %}
+<p><a href="/unit/{{ user.unit_id }}">Open {{ user.unit.name }} →</a></p>
+{% endblock %}

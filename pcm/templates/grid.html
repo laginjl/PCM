@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Entry grid · {{ unit.name }}</h1>
+{% if request.query_params.get('saved') %}<p class="ok">Saved {{ request.query_params.get('saved') }} entr{{ 'y' if request.query_params.get('saved') == '1' else 'ies' }}.</p>{% endif %}
+{% if not kpis %}<p>You are not the owner of any KPI here.</p>{% else %}
+<p class="muted">Tab or Enter moves to the next cell; arrow keys move between rows. Values outside the floor turn red as you type. Every entry is stamped with your name and time.</p>
+<form method="post" action="/entries" id="grid">
+<input type="hidden" name="unit_id" value="{{ unit.id }}">
+<table class="grid">
+<tr><th>KPI</th><th>Date</th><th>Case ref</th><th>Value</th><th>Target / floor</th></tr>
+{% for i in range(8) %}
+<tr>
+<td><select name="kpi_id" class="kpi">{% for k in kpis %}<option value="{{ k.id }}" data-target="{{ k.target }}" data-floor="{{ k.floor }}" data-unit="{{ k.unit_label }}">{{ k.code }} {{ k.name }}</option>{% endfor %}</select></td>
+<td><input type="date" name="entry_date" value="{{ today }}"></td>
+<td><input name="case_ref" placeholder="Hospital case no. (no patient names)"></td>
+<td><input name="value" class="val" inputmode="decimal" autocomplete="off"></td>
+<td class="hint muted"></td>
+</tr>
+{% endfor %}
+</table>
+<button>Save entries</button>
+</form>
+{% endif %}
+<h2>Recent entries this month</h2>
+<table><tr><th>KPI</th><th>Date</th><th>Case</th><th>Value</th><th>Provenance</th></tr>
+{% for e in recent %}<tr><td>{{ e.kpi.code }}</td><td>{{ e.entry_date.strftime('%d %b') }}</td><td>{{ e.case_ref or '' }}</td><td><a href="/entry/{{ e.id }}">{{ e.value }}</a></td>
+<td class="muted">{{ e.entered_by.name }} · {{ e.entered_at.strftime('%d %b %H:%M') }}{% if e.supersedes_id %} · edited (was {{ e.supersedes.value }}){% endif %}{% if e.late %} · late{% endif %}</td></tr>{% endfor %}</table>
+<script src="/static/grid.js"></script>
+{% endblock %}

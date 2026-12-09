@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Report an incident · {{ unit.name }}</h1>
+<form method="post" action="/incidents" class="stack">
+<input type="hidden" name="unit_id" value="{{ unit.id }}">
+<input type="hidden" name="entry_id" value="{{ entry_id or '' }}">
+<input type="hidden" name="kpi_id" value="{{ kpi_id or '' }}">
+<label>Priority <select name="priority">
+<option value="P1">P1 Critical event (starts 24 h containment and 7-day review clocks; notifies up to group CEO)</option>
+<option value="P2">P2 High (harm needing extra treatment)</option>
+<option value="P3" selected>P3 Moderate</option>
+<option value="P4">P4 Low or near miss</option></select></label>
+<label>What happened <input name="title" required size="70"></label>
+<label>Details (no patient names) <textarea name="description" rows="4" cols="70"></textarea></label>
+<label>When <input type="datetime-local" name="occurred_at" value="{{ now }}" required></label>
+{% if entry_id %}<p class="muted">Will be linked to entry #{{ entry_id }}. Linking explains the KPI value; it does not change it.</p>{% endif %}
+<button>Submit report</button>
+</form>
+{% endblock %}

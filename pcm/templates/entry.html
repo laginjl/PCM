@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="crumbs"><a href="/unit/{{ entry.kpi.unit_id }}">{{ entry.kpi.unit.name }}</a> › <a href="/kpi/{{ entry.kpi_id }}">{{ entry.kpi.code }}</a> › {{ entry.case_ref or entry.id }}</p>
+<h1>Entry history</h1>
+<table><tr><th>Version</th><th>Value</th><th>Entered by</th><th>At</th><th>Reason for change</th></tr>
+{% for e in history %}<tr><td>{{ loop.index }}</td><td>{{ e.value }}</td><td>{{ e.entered_by.name }}</td><td>{{ e.entered_at.strftime('%d %b %Y %H:%M') }}{% if e.late %} (late){% endif %}</td><td>{{ e.correction_reason or '' }}</td></tr>{% endfor %}</table>
+<p class="muted">Entries are never deleted or overwritten. A correction adds a new version.</p>
+{% if can_correct and history[-1].id == entry.id %}
+<h2>Correct this entry</h2>
+<form method="post" action="/entries/{{ entry.id }}/correct">
+<input name="value" type="number" step="any" required placeholder="Correct value">
+<select name="reason_code"><option>Typing error</option><option>Late source data</option><option>Reclassification</option><option>Other</option></select>
+<input name="reason" placeholder="Details (required for Other)" size="40">
+<button>Save correction</button>
+</form>
+<p class="warn">Your name, the time, the old value and your reason will be recorded and visible to leadership.</p>
+{% endif %}
+{% endblock %}

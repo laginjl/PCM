@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% from "macros.html" import card, grade, gate_badge %}
+{% block content %}
+<p class="crumbs">{% for b in breadcrumbs %}<a href="/unit/{{ b.id }}">{{ b.name }}</a>{% if not loop.last %} › {% endif %}{% endfor %}</p>
+<h1>{{ unit.name }}</h1>
+<form class="inline" method="get"><label>Period <select name="period" onchange="this.form.submit()">{% for p in periods %}<option {{ 'selected' if p == sel_period }}>{{ p }}</option>{% endfor %}</select></label></form>
+{{ card(score) }}
+
+<h2>Pillars</h2>
+<table class="pillars"><tr>{% for p in PILLARS %}<th>{{ PILLAR_LABELS[p] }}</th>{% endfor %}</tr>
+<tr>{% for p in PILLARS %}<td>{% if p in score.pillars %}{{ '%.2f'|format(score.pillars[p]) }} <span class="muted">w {{ (unit.weights or {}).get(p, 0) }}</span>{% elif p in (unit.na_pillars or []) %}<span class="muted">not applicable</span>{% else %}—{% endif %}</td>{% endfor %}</tr></table>
+
+{% if unit.level != 'department' %}
+<h2>{{ 'Hospitals' if unit.level == 'group' else 'Departments' }}, worst first</h2>
+<table>
+<tr><th>Unit</th><th>Grade band</th><th>Gate</th><th>Completeness</th><th>λ (safety / clinical / finance)</th></tr>
+{% for c in children %}{% set u = units[c.unit_id] %}
+<tr><td><a href="/unit/{{ c.unit_id }}">{{ c.name }}</a></td><td>{{ grade(c) }}</td><td>{{ gate_badge(c.gate) }}</td>
+<td>{{ '%.0f%%'|format((c.completeness or 0)*100) }}</td>
+<td class="muted">{{ (u.lambdas or {}).get('safety','—') }} / {{ (u.lambdas or {}).get('clinical','—') }} / {{ (u.lambdas or {}).get('finance','—') }}</td></tr>
+{% endfor %}
+</table>
+<p class="muted">Ranked by gate status, then distance below own targets. Grades built on different weights are not compared directly.</p>
+{% else %}
+{% if weight_errors %}<p class="warn">{{ weight_errors|join(' ') }}</p>{% endif %}
+<p><a class="btn" href="/grid/{{ unit.id }}">Entry grid</a> <a class="btn" href="/incidents/new?unit_id={{ unit.id }}">Report incident</a> <a class="btn" href="/source-check/{{ unit.id }}">Source check</a> <a class="btn" href="/export/{{ unit.id }}.csv">Export Excel (CSV)</a></p>
+<h2>KPIs</h2>
+<table>
+<tr><th>KPI</th><th>Pillar</th><th>Value</th><th>Target / floor</th><th>Score</th><th>State</th><th>Owner</th><th>Last entry</th><th></th></tr>
+{% for v in views %}{% set k = v.kpi %}
+<tr class="{{ 'red' if v.below_floor }}">
+<td><a href="/kpi/{{ k.id }}">{{ k.code }} {{ k.name }}</a></td><td>{{ PILLAR_LABELS[k.pillar] }}</td>
+<td>{{ v.result.value|fmt(k.unit_label) }} <span class="muted">{{ k.unit_label if k.unit_label != '%' }}</span></td>
+<td>{{ k.target }} / {{ k.floor }}{% if k.illustrative %} <span class="muted" title="Illustrative default, not yet ratified">*</span>{% endif %}</td>
+<td>{{ '%.2f'|format(v.result.x) if v.result.x is not none else '—' }}</td>
+<td>{{ v.result.state.replace('_',' ') }} ({{ v.result.volume }})</td>
+<td>{{ k.owner.name if k.owner }}</td>
+<td class="muted">{% if v.last_entry %}{{ v.last_entry.entered_by.name }} · {{ v.last_entry.entered_at.strftime('%d %b %H:%M') }}{% endif %}</td>
+<td>{% if v.below_floor and not v.has_incident %}<span class="gate breach">no incident report</span>{% endif %}</td>
+</tr>
+{% endfor %}
+</table>
+<p class="muted">* Targets and floors are illustrative defaults until ratified by the HOD and quality head.</p>
+
+<h2>Critical events and incidents</h2>
+<table><tr><th>Priority</th><th>Title</th><th>Occurred</th><th>Status</th></tr>
+{% for i in incidents %}<tr><td>{{ i.priority }}</td><td><a href="/incidents/{{ i.id }}">{{ i.title }}</a></td><td>{{ i.occurred_at.strftime('%d %b %H:%M') }}</td>
+<td>{% if i.critical %}{% if i.contained_at and i.reviewed_at %}closed{% elif i.contained_at %}contained, review pending{% else %}awaiting containment{% endif %}{% endif %}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">None recorded.</td></tr>{% endfor %}</table>
+
+<h2 id="flags">Flags</h2>
+{% for f in flags %}<div class="flag"><b>{{ f.raised_by.name }}</b> asked {{ f.raised_at.strftime('%d %b') }}: {{ f.question }}
+{% if f.answer %}<div class="answer"><b>{{ f.answered_by.name }}</b>: {{ f.answer }}</div>
+{% elif user.role == 'hod' and user.unit_id == unit.id %}<form method="post" action="/flags/{{ f.id }}/answer"><input name="answer" required placeholder="Answer"><button>Answer</button></form>
+{% else %}<div class="muted">Awaiting HOD answer</div>{% endif %}</div>{% else %}<p class="muted">No flags.</p>{% endfor %}
+{% if user.role in ('director','ceo','quality') %}
+<form method="post" action="/flags"><input type="hidden" name="unit_id" value="{{ unit.id }}"><input name="question" required placeholder="Ask this department a question" size="60"><button>Raise flag</button></form>
+{% endif %}
+
+<h2 id="actions">Corrective actions (CARE)</h2>
+<table><tr><th>Action</th><th>Owner</th><th>Due</th><th>Stage</th><th></th></tr>
+{% for a in actions %}<tr class="{{ 'red' if not a.closed_at and a.due_date < now.date() }}"><td>{{ a.title }}</td><td>{{ a.owner.name }}</td><td>{{ a.due_date }}</td><td>{{ a.stage }}</td>
+<td>{% if a.stage != 'closed' %}<form method="post" action="/actions/{{ a.id }}/advance"><button>Next stage</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">None.</td></tr>{% endfor %}</table>
+{% if user.role in ('hod','quality','director') %}
+<form method="post" action="/actions"><input type="hidden" name="unit_id" value="{{ unit.id }}">
+<input name="title" required placeholder="Corrective action"> <select name="owner_id">{% for s in staff %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select>
+<input type="date" name="due_date" required> <button>Add action</button></form>
+{% endif %}
+{% if user.role in ('hod','quality') %}
+<h2>Propose a change to department weights</h2>
+<form method="post" action="/changes"><input type="hidden" name="unit_id" value="{{ unit.id }}"><input type="hidden" name="kind" value="pillar_weights">
+<input name="new_value" size="60" value="{% for p, w in (unit.weights or {}).items() %}{{ p }}={{ w }}{{ ',' if not loop.last }}{% endfor %}">
+<input name="reason" required placeholder="Reason"> <button>Propose</button></form>
+{% endif %}
+{% endif %}
+{% endblock %}
