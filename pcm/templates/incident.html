@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="crumbs"><a href="/unit/{{ inc.unit_id }}">{{ inc.unit.name }}</a> › Incident {{ inc.id }}</p>
+<h1>{{ inc.priority }} · {{ inc.title }}</h1>
+{% if status %}<p><span class="gate {{ status if status != 'closed' else 'clear' }}">{{ status|capitalize }}</span></p>{% endif %}
+<table class="spec">
+<tr><th>Occurred</th><td>{{ inc.occurred_at.strftime('%d %b %Y %H:%M') }}</td></tr>
+<tr><th>Reported</th><td>{{ inc.reported_by.name }}, {{ inc.reported_at.strftime('%d %b %Y %H:%M') }}</td></tr>
+<tr><th>Details</th><td>{{ inc.description }}</td></tr>
+{% if inc.critical %}
+<tr><th>Containment due</th><td>{{ containment_due.strftime('%d %b %H:%M') }} · {% if inc.contained_at %}done {{ inc.contained_at.strftime('%d %b %H:%M') }}{% else %}<b>not yet</b>{% endif %}</td></tr>
+<tr><th>Review due</th><td>{{ review_due.strftime('%d %b %H:%M') }} · {% if inc.reviewed_at %}done {{ inc.reviewed_at.strftime('%d %b %H:%M') }}{% else %}<b>not yet</b>{% endif %}</td></tr>
+{% endif %}
+</table>
+{% for e in entries %}<p>Linked entry: <a href="/entry/{{ e.id }}">{{ e.kpi.code }} {{ e.case_ref or '' }} = {{ e.value }}</a></p>{% endfor %}
+{% for k in kpis %}<p>Linked KPI: <a href="/kpi/{{ k.id }}">{{ k.code }} {{ k.name }}</a></p>{% endfor %}
+{% if inc.critical and user.role in ('hod','quality','director') %}
+{% if not inc.contained_at %}<form method="post" action="/incidents/{{ inc.id }}/contain"><button>Record containment</button></form>
+{% elif not inc.reviewed_at %}<form method="post" action="/incidents/{{ inc.id }}/review"><button>Record root-cause review and action plan approved</button></form>{% endif %}
+{% endif %}
+{% endblock %}

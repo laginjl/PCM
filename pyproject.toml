@@ -1,0 +1,10 @@
+[project]
+name = "precisioncare-os"
+version = "0.1.0"
+description = "PrecisionCare OS pilot MVP (PCM v2.0 Gate, Grade and Band scoring)"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]

@@ -1,0 +1,14 @@
+{% macro gate_badge(g) -%}
+<span class="gate {{ g.status }}">{% if g.status == 'breach' %}Gate: {{ g.breach }} breach{{ 'es' if g.breach > 1 }}{% if g.open %}, {{ g.open }} open{% endif %}{% elif g.status == 'open' %}Gate: {{ g.open }} open{% else %}Gate: clear{% endif %}</span>
+{%- endmacro %}
+{% macro grade(s) -%}
+{% if s.grade is none %}<span class="grade na">No grade</span>{% else %}
+<span class="grade {{ '' if s.reliable else 'unreliable' }}" title="Grade {{ '%.0f'|format(s.grade) }}">{{ '%.0f'|format(s.band[0]) }}–{{ '%.0f'|format(s.band[1]) }}</span>
+{% endif %}
+{%- endmacro %}
+{% macro card(s, unit=None) -%}
+<div class="card">
+  {{ grade(s) }} {{ gate_badge(s.gate) }}
+  <span class="muted">Completeness {{ '%.0f%%'|format((s.completeness or 0)*100) }}{% if not s.reliable %} · not reliable{% endif %}</span>
+</div>
+{%- endmacro %}

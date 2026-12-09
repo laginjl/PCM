@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Monthly source check · {{ unit.name }}</h1>
+<p>Compare each sampled entry with the source register. Match rate this month: <b>{{ '%.0f%%'|format(rate*100) if rate is not none else 'not started' }}</b> ({{ done|length }} checked).</p>
+<table><tr><th>KPI</th><th>Date</th><th>Case ref</th><th>Value in PCM</th><th>Entered by</th><th>Matches source?</th></tr>
+{% for e in sample %}<tr><td>{{ e.kpi.code }}</td><td>{{ e.entry_date }}</td><td>{{ e.case_ref or '' }}</td><td>{{ e.value }}</td><td>{{ e.entered_by.name }}</td>
+<td><form method="post" action="/source-check/{{ e.id }}" class="inline"><input name="note" placeholder="Note"><button name="matches" value="yes">Yes</button><button name="matches" value="no">No</button></form></td></tr>
+{% else %}<tr><td colspan="6" class="muted">Nothing left to sample this month.</td></tr>{% endfor %}</table>
+{% endblock %}

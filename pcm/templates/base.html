@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}PrecisionCare OS{% endblock %}</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">PrecisionCare OS <span class="tag">pilot MVP</span></a>
+  {% if user %}
+  <nav>
+    <a href="/brief">Morning brief</a>
+    <a href="/unit/{{ user.unit_id }}">My scope</a>
+    {% if user.role in ('owner','reviewer','hod') %}<a href="/grid/{{ user.unit_id }}">Entry grid</a>{% endif %}
+    <a href="/changes">Changes</a>
+    {% if user.role in ('director','ceo','quality','auditor') %}<a href="/audit">Audit log</a>{% endif %}
+  </nav>
+  <div class="who">{{ user.name }} · {{ ROLES[user.role] }} · <a href="/logout">switch user</a></div>
+  {% endif %}
+</header>
+<main>
+{% block content %}{% endblock %}
+</main>
+<footer>Demo build with synthetic data. Scoring follows the PCM v2.0 proposal; defaults await founder ratification (docs/DECISIONS.md).</footer>
+</body>
+</html>
