@@ -44,7 +44,7 @@ python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 python -m pcm.seed                 # loads the synthetic demo group into pcm.db (3 hospitals)
 python -m pcm.seed --hospitals 120 # or a large chain, to see the command view at scale
-python -m pcm.seed_network         # or the realistic 49-hospital "Nirvaha Health Network" with the full department and NABH KPI catalogue
+python -m pcm.seed_network         # or the realistic 49-hospital "Nirvaha Health Network" (6 months of data) with the full department and NABH KPI catalogue
 uvicorn pcm.app:app --reload       # open http://127.0.0.1:8000 and pick a demo user
 pytest                             # 20 tests
 python -m pcm.export_demo demo     # optional: static, clickable copy of the command view

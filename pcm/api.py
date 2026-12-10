@@ -18,7 +18,8 @@ from . import services as sv
 from .catalogue import HOSPITAL_TYPES, TEMPLATE_LABELS
 from .models import Incident, Kpi, Unit, User
 
-TREND_MONTHS = 3
+TREND_MONTHS = 6
+SERIES_WEEKS = 26
 
 _lock = threading.Lock()
 _version = 0
@@ -48,6 +49,7 @@ def _node(u: sc.UnitScore, units: dict[int, Unit], kpis: dict[int, Kpi], trend: 
         "gate": {"status": u.gate.status, "open": u.gate.open, "breach": u.gate.breach,
                  "events": u.gate.events_this_period},
         "pillars": {p: _r(v, 3) for p, v in u.pillars.items()},
+        "pillars_prev": trend.get(("p", u.unit_id)),
         "weights": unit.weights or {},
         "na": unit.na_pillars or [],
         "trend": trend.get(u.unit_id, []),
@@ -73,6 +75,8 @@ def _node(u: sc.UnitScore, units: dict[int, Unit], kpis: dict[int, Kpi], trend: 
 
 def _collect_trend(u: sc.UnitScore, out: dict, idx: int, n: int) -> None:
     out.setdefault(u.unit_id, [None] * n)[idx] = _r(u.grade)
+    if idx == n - 2:  # last month's pillars, for the comparison marker
+        out[("p", u.unit_id)] = {p: _r(v, 3) for p, v in u.pillars.items()}
     for k in u.kpis:
         out.setdefault(("k", k.kpi_id), [None] * n)[idx] = _r(k.value, 2)
     for c in u.children:
@@ -164,3 +168,41 @@ def tree(db: Session, user: User, period: str | None = None, at: datetime | None
     with _lock:
         _cache[key] = data
     return data
+
+
+def series(db: Session, unit: Unit, at: datetime | None = None, weeks: int = SERIES_WEEKS) -> dict:
+    """Weekly series for every KPI under ``unit``, for the KPI trend chart.
+
+    Each point is [week start (YYYY-MM-DD), mean or median of that week's
+    entries, number of entries, partial week?]. Corrections replace the
+    entries they supersede. The chart computes control limits client-side.
+    """
+    from datetime import date as _date
+    from .models import Entry
+    at = at or sv.now()
+    today = at.date() if isinstance(at, datetime) else at
+    this_monday = today - timedelta(days=today.weekday())
+    first = this_monday - timedelta(weeks=weeks - 1)
+    ids = [unit.id]
+    frontier = [unit.id]
+    while frontier:
+        kids = db.scalars(select(Unit.id).where(Unit.parent_id.in_(frontier))).all()
+        ids += kids
+        frontier = kids
+    kpis = db.scalars(select(Kpi).where(Kpi.unit_id.in_(ids))).all()
+    by_kpi = {k.id: k for k in kpis}
+    rows = db.execute(select(Entry.id, Entry.kpi_id, Entry.entry_date, Entry.value, Entry.supersedes_id)
+                      .where(Entry.kpi_id.in_(list(by_kpi)), Entry.entry_date >= first, Entry.entry_date <= today)).all()
+    superseded = {r.supersedes_id for r in rows if r.supersedes_id}
+    buckets: dict[int, dict[_date, list[float]]] = {}
+    for r in rows:
+        if r.id in superseded:
+            continue
+        wk = r.entry_date - timedelta(days=r.entry_date.weekday())
+        buckets.setdefault(r.kpi_id, {}).setdefault(wk, []).append(r.value)
+    out = {}
+    for kid, b in buckets.items():
+        k = by_kpi[kid]
+        out[str(kid)] = [[wk.isoformat(), _r(sv.aggregate(k, vals), 2), len(vals), wk == this_monday]
+                         for wk, vals in sorted(b.items())]
+    return {"weeks": weeks, "today": today.isoformat(), "kpis": out}

@@ -19,3 +19,14 @@ so colour never means two things. Works in light and dark mode, and down to phon
 
 Our own judgement, to test in the pilot: the tier cut-offs (85 / 70), the tile layout for chains
 of 100+ hospitals, and which attention rules matter most to real directors.
+
+## Refinement, Dec 2026 (founder brief)
+
+- **Palette:** deep navy #142238, secondary navy #263A55, canvas #F3F6FA, data blue #438BE8, healthy #24966B, watch #D69A32, critical #D94C53, muted #AAB5C4, white. Muted #AAB5C4 is used for axes, gridlines and dark-mode text only: on white it fails WCAG contrast, so light-mode body text uses a darker slate (#5B6B80). Status colours have darker "ink" variants for text.
+- **Colour is semantic.** Blue = ordinary data. Green / amber / deep amber = performance tier (On track / Watch / Act now). **Solid red is reserved for a safety breach** (critical event overdue) and appears only as a solid badge or banner with a shield icon. A low grade never uses that red, so a poor grade and a safety breach can never be confused.
+- **Network view:** ranked dot plot (rank, grade dot, last-month ring, likely band, change, safety gate, data reliability), sortable by column; the beeswarm distribution stays as a secondary overview. Tiles remain as an alternative.
+- **Pillars:** bars plus last-month ring, target tick (85) and change.
+- **KPI evidence:** weekly XmR control chart (Wheeler/NHS "Making Data Count"): limits = mean ± 2.66 × average moving range, needs ≥ 12 complete weeks; signals = point beyond a limit, 7 in a row on one side of the mean, 6 rising/falling in a row. Shows target, safe limit, sample size, a plain-words verdict (improving / deteriorating / normal variation) and whether the process can meet its target.
+- **Themes:** group command centre dark by default; hospital, department and KPI evidence light; user can force dark or light.
+- **Phone:** its own layout (back link instead of breadcrumbs, attention first, ranked rows become cards, KPI evidence becomes a bottom sheet).
+- **Logo:** `pcm/static/brand/` (built by `tools/make_logo.py`, text outlined from Inter SemiBold): navy shield with a gate notch and a blue dot; horizontal, white-on-navy, symbol, app icon, favicon.

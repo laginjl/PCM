@@ -74,7 +74,7 @@ def _value(rng, target, floor, quality, spread=0.18):
     return round(max(0.0, v), 2)
 
 
-def seed_network(reset: bool = True, months: int = 3) -> dict:
+def seed_network(reset: bool = True, months: int = 6) -> dict:
     eng = dbm.engine()
     if reset:
         Base.metadata.drop_all(eng)
@@ -133,6 +133,10 @@ def seed_network(reset: bool = True, months: int = 3) -> dict:
                 s.add(k)
                 s.flush()
                 stats["kpis"] += 1
+                # A few KPIs get a real step change, so trend charts show genuine signals, not just noise
+                roll = rng.random()
+                step = 0.0 if roll > 0.12 else (0.22 if roll < 0.06 else -0.22)
+                step_on = t_now.date() - timedelta(days=rng.randint(21, 70))
                 for age, per in enumerate(reversed(periods)):
                     y, m = map(int, per.split("-"))
                     start = date(y, m, 1)
@@ -147,7 +151,7 @@ def seed_network(reset: bool = True, months: int = 3) -> dict:
                         for c in range(n):
                             ed = start.replace(day=day)
                             noise = 0.2 if rate >= 1 else 0.1  # weekly/monthly values are already-computed rates
-                            q = q_d - drift * age + rng.uniform(-noise, noise * 1.1)
+                            q = q_d - drift * age * 0.5 + (step if ed >= step_on else 0.0) + rng.uniform(-noise, noise * 1.1)
                             entry_rows.append(dict(kpi_id=k.id, period=per, entry_date=ed, case_ref=f"{k.code}-{per}-{day:02d}{c}",
                                                    value=_value(rng, target, floor, min(1.0, max(0.0, q)), 0.18 if rate >= 1 else 0.08),
                                                    entered_by_id=own.id, trust_tier=3, late=False,

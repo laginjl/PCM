@@ -132,6 +132,14 @@ def api_tree(period: str | None = None, user=Depends(current_user), db=Depends(g
     return pcm_api.tree(db, user, period)
 
 
+@app.get("/api/series/{unit_id}")
+def api_series(unit_id: int, user=Depends(current_user), db=Depends(get_db)):
+    """Weekly KPI series for one hospital or department (KPI trend charts)."""
+    unit = db.get(Unit, unit_id) or _404()
+    require_scope(user, unit)
+    return pcm_api.series(db, unit)
+
+
 # ---------------------------------------------------------------- drill-down
 
 @app.get("/unit/{unit_id}", response_class=HTMLResponse)
