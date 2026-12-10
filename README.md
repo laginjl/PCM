@@ -1,8 +1,8 @@
-# PrecisionCare OS — pilot MVP
+# PrecisionGate — pilot MVP
 
-PrecisionCare OS is the software form of **PCM (Precision Care Management)**: a performance and governance layer that sits on top of NABH/JCI accreditation and makes every department's priorities explicit, measured and owned.
+PrecisionGate is the software form of **PCM (Precision Care Management)**: a performance and governance layer that sits on top of NABH/JCI accreditation and makes every department's priorities explicit, measured and owned.
 
-This repository holds the **Emergency Department pilot MVP** described in *PCM v2.0 — Unified Framework and PrecisionCare OS Blueprint (Proposal)*. It runs on **synthetic demo data only**: a fictional three-hospital group. Targets and floors are illustrative until a hospital ratifies them.
+This repository holds the **Emergency Department pilot MVP** described in *PCM v2.0 — Unified Framework and PrecisionGate Blueprint (Proposal)*. It runs on **synthetic demo data only**: a fictional three-hospital group. Targets and floors are illustrative until a hospital ratifies them.
 
 > Status: proposal-stage software. Scoring defaults await founder ratification. See [docs/DECISIONS.md](docs/DECISIONS.md).
 

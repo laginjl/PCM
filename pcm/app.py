@@ -1,4 +1,4 @@
-"""PrecisionCare OS - pilot MVP web application.
+"""PrecisionGate - pilot MVP web application.
 
 Run:  python -m pcm.seed  &&  uvicorn pcm.app:app --reload
 """
@@ -26,7 +26,7 @@ from .models import (ROLES, Action, AuditEvent, Base, ChangeRequest, Entry, Flag
                      User)
 
 HERE = Path(__file__).parent
-app = FastAPI(title="PrecisionCare OS (pilot MVP)")
+app = FastAPI(title="PrecisionGate (pilot MVP)")
 app.add_middleware(SessionMiddleware, secret_key=os.environ.get("PCM_SECRET", "dev-only-change-me"))
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 templates = Jinja2Templates(directory=HERE / "templates")

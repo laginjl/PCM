@@ -1,4 +1,4 @@
-"""Build the PrecisionCare OS logo set as clean SVGs (text converted to outlines).
+"""Build the PrecisionGate logo set as clean SVGs (text converted to outlines).
 
     python tools/make_logo.py   # writes pcm/static/brand/*.svg
 
@@ -42,8 +42,8 @@ def text_paths(text, x0, baseline, cap_h, tracking=-0.012):
 
 
 def wordmark(ink, x0, baseline=76, cap_h=52):
-    a, x = text_paths("PrecisionCare", x0, baseline, cap_h)
-    b, x2 = text_paths("OS", x + cap_h * 0.36, baseline, cap_h)
+    a, x = text_paths("Precision", x0, baseline, cap_h)
+    b, x2 = text_paths("Gate", x, baseline, cap_h)
     return f'<path d="{a}" fill="{ink}"/><path d="{b}" fill="{BLUE}"/>', x2
 
 
@@ -57,20 +57,24 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     wm, end = wordmark(NAVY, 128)
     W = end + 2
-    (OUT / "logo-horizontal.svg").write_text(svg(W, 100, symbol() + wm, "PrecisionCare OS"))
+    (OUT / "logo-horizontal.svg").write_text(svg(W, 100, symbol() + wm, "PrecisionGate"))
     wm_w, _ = wordmark(WHITE, 128)
-    (OUT / "logo-horizontal-white.svg").write_text(svg(W, 100, symbol(WHITE, BLUE) + wm_w, "PrecisionCare OS"))
+    (OUT / "logo-horizontal-white.svg").write_text(svg(W, 100, symbol(WHITE, BLUE) + wm_w, "PrecisionGate"))
     pad = 24
     (OUT / "logo-horizontal-on-navy.svg").write_text(
-        svg(W + 2 * pad, 100 + 2 * pad, symbol(WHITE, BLUE, pad, pad) + wordmark(WHITE, 128 + pad, 76 + pad)[0], "PrecisionCare OS", NAVY))
-    (OUT / "symbol.svg").write_text(svg(100, 100, symbol(), "PrecisionCare OS"))
-    (OUT / "symbol-white.svg").write_text(svg(100, 100, symbol(WHITE, BLUE), "PrecisionCare OS"))
+        svg(W + 2 * pad, 100 + 2 * pad, symbol(WHITE, BLUE, pad, pad) + wordmark(WHITE, 128 + pad, 76 + pad)[0], "PrecisionGate", NAVY))
+    # Optional endorsement: "by STRATX", small and muted, after the wordmark
+    by, xe = text_paths("by STRATX", W + 14, 76, 17, tracking=0.02)
+    (OUT / "logo-horizontal-by-stratx.svg").write_text(
+        svg(xe + 2, 100, symbol() + wm + f'<path d="{by}" fill="#5B6B80"/>', "PrecisionGate by STRATX"))
+    (OUT / "symbol.svg").write_text(svg(100, 100, symbol(), "PrecisionGate"))
+    (OUT / "symbol-white.svg").write_text(svg(100, 100, symbol(WHITE, BLUE), "PrecisionGate"))
     # App icon: white rounded tile with the symbol at 62%; favicon: symbol fills the square
     icon = (f'<rect width="180" height="180" rx="40" fill="{WHITE}"/>' + symbol(NAVY, BLUE, 34, 34, 1.12))
-    (OUT / "app-icon.svg").write_text(svg(180, 180, icon, "PrecisionCare OS"))
+    (OUT / "app-icon.svg").write_text(svg(180, 180, icon, "PrecisionGate"))
     # Favicon: same mark, dot enlarged so it survives at 16 px
     fav = symbol().replace(f'r="{DOT[2]}"', 'r="10"')
-    (OUT / "favicon.svg").write_text(svg(100, 100, fav, "PrecisionCare OS"))
+    (OUT / "favicon.svg").write_text(svg(100, 100, fav, "PrecisionGate"))
     print("Logo set written to", OUT)
 
 

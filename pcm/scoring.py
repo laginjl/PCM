@@ -2,7 +2,7 @@
 
 Pure functions with no database access, so every score can be recomputed
 and tested in isolation. The rules implement the "PCM v2.0 - Unified
-Framework and PrecisionCare OS Blueprint" proposal. Values marked
+Framework and PrecisionGate Blueprint" proposal. Values marked
 DEFAULT below are founder decisions that are still open (see
 docs/DECISIONS.md).
 """

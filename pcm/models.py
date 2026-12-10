@@ -1,4 +1,4 @@
-"""Data model for PrecisionCare OS (pilot MVP).
+"""Data model for PrecisionGate (pilot MVP).
 
 Entries, audit events and configuration changes are append-only: a
 correction creates a new Entry that supersedes the old one, and nothing

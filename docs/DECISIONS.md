@@ -1,12 +1,12 @@
 # Founder decisions and the defaults this build uses
 
-Source: *PCM v2.0 — Unified Framework and PrecisionCare OS Blueprint (Proposal)*, section "Decisions only the founder can make".
+Source: *PCM v2.0 — Unified Framework and PrecisionGate Blueprint (Proposal)*, section "Decisions only the founder can make".
 On 10 Dec 2026 the founder delegated the open product choices ("you choose the best; ask me only where you lack data"). Rows marked **Chosen** were settled on that basis. Rows marked **Open** still need the founder or a lawyer. Each default is marked `DEFAULT` in the source where it applies.
 
 | # | Decision | Default used in the build | Where in code |
 |---|----------|---------------------------|---------------|
 | 1 | Ratify "gate, grade and band" as PCM's scoring model, replacing all v1 formulas (S = 2K + A, the Map's dual pipeline, the Overview's weighted mean) | **Chosen:** gate, grade and band | `pcm/scoring.py` |
-| 2 | Name: Precision Care Management or Performance & Compliance Monitoring | **Chosen:** Precision Care Management; product name PrecisionCare OS ("Performance & Compliance Monitoring" undersells safety and sounds like an audit tool) | UI, README |
+| 2 | Name: Precision Care Management or Performance & Compliance Monitoring | **Chosen:** Precision Care Management; product name PrecisionGate, renamed from PrecisionCare OS on 10 Dec 2026 ("Performance & Compliance Monitoring" undersells safety and sounds like an audit tool) | UI, README |
 | 3 | Safety weight floors: 30% critical care, 20% wards and support | **Chosen:** as stated | `SAFETY_WEIGHT_FLOOR` |
 | 4 | Critical-event deadlines: 24 hours containment, 7 days review | **Chosen:** as stated; a hospital may shorten, never lengthen | `CONTAINMENT_DEADLINE`, `REVIEW_DEADLINE` |
 | 5 | ER KPI set, targets and floors | **Open until the pilot:** v2.0 starter set, marked illustrative; the pilot hospital's HOD and quality head ratify | `pcm/seed.py` `ER_KPIS` |

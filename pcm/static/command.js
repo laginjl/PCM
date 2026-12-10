@@ -1,4 +1,4 @@
-// PrecisionCare OS command view: group -> hospital -> department -> KPI evidence.
+// PrecisionGate command view: group -> hospital -> department -> KPI evidence.
 // Reads one JSON feed (data-feed on #pcm) and renders everything client-side.
 // KPI trend charts load weekly series on demand (/api/series/<dept>, or
 // series/h<hospital>.json in the static demo).
@@ -533,7 +533,7 @@
     countUp(document.getElementById('cv-num'), n.grade);
     renderKids(n); grow(host);
     if (n.level === 'department') seriesFor(n).catch(() => {});
-    document.title = n.name + ' · PrecisionCare OS';
+    document.title = n.name + ' · PrecisionGate';
   }
   function route() {
     if (!D) return;
