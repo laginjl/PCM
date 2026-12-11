@@ -8,8 +8,10 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import permissions as perm
 from . import scoring as sc
 from .models import Action, AuditEvent, ChangeRequest, Entry, Flag, Incident, Kpi, Unit, User
+from .permissions import ancestors, in_scope  # noqa: F401  (re-exported for existing callers)
 
 
 def now() -> datetime:
@@ -44,23 +46,8 @@ def audit(db: Session, user: User | None, action: str, object_type: str, object_
 
 # ------------------------------------------------------------------ scope
 
-def ancestors(unit: Unit) -> list[Unit]:
-    out = []
-    u = unit
-    while u is not None:
-        out.append(u)
-        u = u.parent
-    return out
-
-
-def in_scope(user: User, unit: Unit) -> bool:
-    return any(a.id == user.unit_id for a in ancestors(unit))
-
-
 def can_enter(user: User, kpi: Kpi) -> bool:
-    if user.role == "owner":
-        return kpi.owner_id == user.id
-    return user.role in ("hod", "reviewer") and in_scope(user, kpi.unit)
+    return perm.can(user, "entry.write", kpi.unit, kpi)
 
 
 def departments_under(unit: Unit) -> list[Unit]:
