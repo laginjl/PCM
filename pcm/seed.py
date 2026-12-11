@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 from . import db as dbm
 from sqlalchemy import insert
 
-from .models import Base, Entry, Flag, Incident, Kpi, Unit, User
+from .models import Entry, Flag, Incident, Kpi, Unit, User
 from .services import audit, now, period_of, previous_periods
 
 CRIT_W = {"safety": .35, "clinical": .30, "operations": .15, "experience": .10, "finance": .10}
@@ -87,10 +87,9 @@ def _generated_hospitals(n: int, rng: random.Random):
 
 def seed(reset: bool = True, hospitals: int = 3) -> None:
     """Load the synthetic group. hospitals > 3 adds generated sites for a large-chain demo."""
-    eng = dbm.engine()
     if reset:
-        Base.metadata.drop_all(eng)
-    Base.metadata.create_all(eng)
+        dbm.drop_everything()
+    dbm.migrate()
     rng = random.Random(42)
     s = dbm.session()
     t_now = now()

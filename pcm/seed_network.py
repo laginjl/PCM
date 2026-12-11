@@ -17,7 +17,7 @@ from sqlalchemy import insert
 
 from . import db as dbm
 from .catalogue import DEPARTMENTS, HOSPITAL_TYPES, TEMPLATE_WEIGHTS, departments_for
-from .models import Base, Entry, Flag, Incident, Kpi, Unit, User
+from .models import Entry, Flag, Incident, Kpi, Unit, User
 from .services import audit, now, period_of, previous_periods
 
 NETWORK = "Nirvaha Health Network"
@@ -75,10 +75,9 @@ def _value(rng, target, floor, quality, spread=0.18):
 
 
 def seed_network(reset: bool = True, months: int = 6) -> dict:
-    eng = dbm.engine()
     if reset:
-        Base.metadata.drop_all(eng)
-    Base.metadata.create_all(eng)
+        dbm.drop_everything()
+    dbm.migrate()
     rng = random.Random(2026)
     s = dbm.session()
     t_now = now()

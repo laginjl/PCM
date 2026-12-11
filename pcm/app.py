@@ -9,6 +9,7 @@ import io
 import os
 import random
 from collections.abc import Collection
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -25,7 +26,7 @@ from . import db as dbm
 from . import permissions as perm
 from . import scoring as sc
 from . import services as sv
-from .models import ROLES, Action, Base, ChangeRequest, Entry, Flag, Incident, Kpi, SourceCheck, Unit, User
+from .models import ROLES, Action, ChangeRequest, Entry, Flag, Incident, Kpi, SourceCheck, Unit, User
 
 HERE = Path(__file__).parent
 DEV_SECRET = "dev-only-change-me"
@@ -47,7 +48,17 @@ def trusted_hosts(env=os.environ) -> set[str]:
     return {h.strip().lower() for h in env.get("PCM_TRUSTED_HOSTS", "").split(",") if h.strip()}
 
 
-app = FastAPI(title="PrecisionGate (pilot MVP)")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Refuse to start unless the database is at the latest migration. Never upgrade it here: changing a
+    hospital's database is a deliberate step taken after a backup (docs/MIGRATIONS.md)."""
+    problem = dbm.schema_problem()
+    if problem:
+        raise RuntimeError(problem)
+    yield
+
+
+app = FastAPI(title="PrecisionGate (pilot MVP)", lifespan=lifespan)
 # SameSite=strict: the browser never sends the session cookie on a request started by another site.
 app.add_middleware(SessionMiddleware, secret_key=session_secret(), same_site="strict",
                    https_only=os.environ.get("PCM_HTTPS_ONLY") == "1")
@@ -82,11 +93,6 @@ async def _invalidate_cache(request: Request, call_next):
     if request.method == "POST":
         pcm_api.bump()  # any write may change a score
     return response
-
-
-@app.on_event("startup")
-def _startup():
-    Base.metadata.create_all(dbm.engine())
 
 
 def get_db():
