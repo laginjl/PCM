@@ -207,3 +207,30 @@ def test_ui_matches_server(client, role):
     page = client.get(f"/unit/{er.id}").text
     for action, marker in UI_MARKERS.items():
         assert (marker in page) == (role in ALLOWED[action]), (role, action)
+
+
+# ---- G6: the audit log is limited to the viewer's scope
+
+def test_g6_audit_log_is_scoped(client):
+    north_hod, lake_hod = user("Dr. Emergency HOD (Northside)"), user("Dr. Emergency HOD (Lakeview)")
+    for u in (north_hod, lake_hod):
+        login(client, u)
+    login(client, user(PEOPLE["director"]))
+    for path in ("/audit", "/audit.csv"):
+        text = client.get(path).text
+        assert north_hod.name in text and lake_hod.name not in text, path
+        assert "seed" not in text  # group-wide events are for group-level users
+    login(client, user(PEOPLE["ceo"]))
+    for path in ("/audit", "/audit.csv"):
+        text = client.get(path).text
+        assert north_hod.name in text and lake_hod.name in text and "seed" in text, path
+
+
+def test_every_audit_event_from_a_route_names_its_unit(client):
+    from pcm.models import AuditEvent
+    for role in ("owner", "hod", "director"):
+        login(client, user(PEOPLE[role]))
+        for action in ("entry.write", "incident.report", "action.create", "change.propose"):
+            attempt(client, action)
+    rows = q(select(AuditEvent).where(AuditEvent.action != "seed"))
+    assert rows and all(r.unit_id is not None for r in rows)

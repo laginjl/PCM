@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Audit log</h1>
-<p><a href="/audit.csv">Export full log (CSV)</a></p>
+<p>{% if user.unit.parent_id %}Events in {{ user.unit.name }} and its departments. {% endif %}<a href="/audit.csv">Export log (CSV)</a></p>
 <table><tr><th>#</th><th>At</th><th>User</th><th>Role</th><th>Action</th><th>Object</th><th>Detail</th></tr>
 {% for r in rows %}<tr><td>{{ r.id }}</td><td>{{ r.at.strftime('%d %b %H:%M:%S') }}</td><td>{{ r.user.name if r.user else 'system' }}</td><td>{{ r.role or '' }}</td><td>{{ r.action }}</td><td>{{ r.object_type }} {{ r.object_id or '' }}</td><td class="muted">{{ r.detail }}</td></tr>{% endfor %}</table>
 {% endblock %}

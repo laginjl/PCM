@@ -213,7 +213,7 @@ def seed(reset: bool = True, hospitals: int = 3) -> None:
             if kind == "closed":
                 inc.reviewed_at, inc.reviewed_by_id = occurred + timedelta(days=erng.randint(3, 6)), hod.id
             s.add(inc)
-    audit(s, None, "seed", "database", None, note="Synthetic demo data loaded")
+    audit(s, None, "seed", "database", None, unit_id=None, note="Synthetic demo data loaded")
     s.commit()
     s.close()
 

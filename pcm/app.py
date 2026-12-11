@@ -23,7 +23,7 @@ from . import db as dbm
 from . import permissions as perm
 from . import scoring as sc
 from . import services as sv
-from .models import (ROLES, Action, AuditEvent, Base, ChangeRequest, Entry, Flag, Incident, Kpi, SourceCheck, Unit,
+from .models import (ROLES, Action, Base, ChangeRequest, Entry, Flag, Incident, Kpi, SourceCheck, Unit,
                      User)
 
 HERE = Path(__file__).parent
@@ -139,7 +139,7 @@ def login(request: Request, user_id: int = Form(...), db=Depends(get_db)):
     if not user:
         raise HTTPException(404)
     request.session["uid"] = user.id
-    sv.audit(db, user, "login", "user", user.id)
+    sv.audit(db, user, "login", "user", user.id, unit_id=user.unit_id)
     db.commit()
     return RedirectResponse("/", status_code=303)
 
@@ -267,7 +267,7 @@ def add_entries(request: Request, unit_id: int = Form(...), kpi_id: list[int] = 
                   trust_tier=kpi.trust_tier, late=late)
         db.add(e)
         db.flush()
-        sv.audit(db, user, "entry.create", "entry", e.id, kpi=kpi.code, value=e.value, late=late)
+        sv.audit(db, user, "entry.create", "entry", e.id, unit_id=kpi.unit_id, kpi=kpi.code, value=e.value, late=late)
         saved += 1
     db.commit()
     return RedirectResponse(f"/grid/{unit_id}?saved={saved}", status_code=303)
@@ -289,7 +289,7 @@ def correct_entry(entry_id: int, value: float = Form(...), reason_code: str = Fo
                 supersedes_id=old.id, correction_reason=full_reason)
     db.add(new)
     db.flush()
-    sv.audit(db, user, "entry.correct", "entry", new.id, was=old.value, now=value, reason=full_reason)
+    sv.audit(db, user, "entry.correct", "entry", new.id, unit_id=old.kpi.unit_id, was=old.value, now=value, reason=full_reason)
     db.commit()
     return RedirectResponse(f"/entry/{new.id}", status_code=303)
 
@@ -325,7 +325,7 @@ def create_incident(unit_id: int = Form(...), priority: str = Form(...), title: 
                    linked_entry_ids=[eid] if eid is not None else [], linked_kpi_ids=[kpi.id] if kpi else [])
     db.add(inc)
     db.flush()
-    sv.audit(db, user, "incident.create", "incident", inc.id, priority=priority, title=title)
+    sv.audit(db, user, "incident.create", "incident", inc.id, unit_id=unit.id, priority=priority, title=title)
     db.commit()
     return RedirectResponse(f"/incidents/{inc.id}", status_code=303)
 
@@ -354,7 +354,7 @@ def incident_step(inc_id: int, step: str, user=Depends(current_user), db=Depends
         inc.reviewed_at, inc.reviewed_by_id = sv.now(), user.id
     else:
         raise HTTPException(400)
-    sv.audit(db, user, f"incident.{step}", "incident", inc.id)
+    sv.audit(db, user, f"incident.{step}", "incident", inc.id, unit_id=inc.unit_id)
     db.commit()
     return RedirectResponse(f"/incidents/{inc.id}", status_code=303)
 
@@ -371,7 +371,7 @@ def raise_flag(unit_id: int = Form(...), question: str = Form(...), kpi_id: str 
              question=question)
     db.add(f)
     db.flush()
-    sv.audit(db, user, "flag.raise", "flag", f.id, question=question)
+    sv.audit(db, user, "flag.raise", "flag", f.id, unit_id=unit.id, question=question)
     db.commit()
     return RedirectResponse(f"/unit/{unit.id}#flags", status_code=303)
 
@@ -381,7 +381,7 @@ def answer_flag(flag_id: int, answer: str = Form(...), user=Depends(current_user
     f = db.get(Flag, flag_id) or _404()
     require(user, "flag.answer", f.unit)
     f.answer, f.answered_by_id, f.answered_at = answer, user.id, sv.now()
-    sv.audit(db, user, "flag.answer", "flag", f.id)
+    sv.audit(db, user, "flag.answer", "flag", f.id, unit_id=f.unit_id)
     db.commit()
     return RedirectResponse(f"/unit/{f.unit_id}#flags", status_code=303)
 
@@ -399,7 +399,7 @@ def create_action(unit_id: int = Form(...), title: str = Form(...), owner_id: in
                kpi_id=kpi.id if kpi else None)
     db.add(a)
     db.flush()
-    sv.audit(db, user, "action.create", "action", a.id, title=title)
+    sv.audit(db, user, "action.create", "action", a.id, unit_id=unit.id, title=title)
     db.commit()
     return RedirectResponse(f"/unit/{unit.id}#actions", status_code=303)
 
@@ -414,7 +414,7 @@ def advance_action(action_id: int, user=Depends(current_user), db=Depends(get_db
         a.stage = stages[i + 1]
         if a.stage == "closed":
             a.closed_at = sv.now()
-    sv.audit(db, user, "action.advance", "action", a.id, stage=a.stage)
+    sv.audit(db, user, "action.advance", "action", a.id, unit_id=a.unit_id, stage=a.stage)
     db.commit()
     return RedirectResponse(f"/unit/{a.unit_id}#actions", status_code=303)
 
@@ -466,7 +466,7 @@ def propose_change(unit_id: int = Form(...), kind: str = Form(...), kpi_id: str 
                       reason=reason, proposed_by_id=user.id, proposed_at=sv.now())
     db.add(c)
     db.flush()
-    sv.audit(db, user, "config.propose", "change_request", c.id, kind=kind, old=old, new=new, reason=reason)
+    sv.audit(db, user, "config.propose", "change_request", c.id, unit_id=unit.id, kind=kind, old=old, new=new, reason=reason)
     db.commit()
     return RedirectResponse("/changes", status_code=303)
 
@@ -490,7 +490,7 @@ def decide_change(cid: int, decision: str, note: str = Form(""), user=Depends(cu
             c.kpi.config_version += 1
         elif c.kind == "pillar_weights":
             c.unit.weights = c.new_value["weights"]
-    sv.audit(db, user, f"config.{c.status}", "change_request", c.id, note=note)
+    sv.audit(db, user, f"config.{c.status}", "change_request", c.id, unit_id=c.unit_id, note=note)
     db.commit()
     return RedirectResponse("/changes", status_code=303)
 
@@ -519,7 +519,7 @@ def record_check(entry_id: int, matches: str = Form(...), note: str = Form(""), 
     e = db.get(Entry, entry_id) or _404()
     require(user, "source_check", e.kpi.unit, e)
     db.add(SourceCheck(entry_id=e.id, checked_by_id=user.id, checked_at=sv.now(), matches=matches == "yes", note=note))
-    sv.audit(db, user, "source_check", "entry", e.id, matches=matches == "yes")
+    sv.audit(db, user, "source_check", "entry", e.id, unit_id=e.kpi.unit_id, matches=matches == "yes")
     db.commit()
     return RedirectResponse(f"/source-check/{e.kpi.unit_id}", status_code=303)
 
@@ -537,7 +537,7 @@ def brief(request: Request, user=Depends(current_user), db=Depends(get_db)):
 @app.get("/audit", response_class=HTMLResponse)
 def audit_page(request: Request, user=Depends(current_user), db=Depends(get_db)):
     require(user, "audit.view", user.unit)
-    rows = db.scalars(select(AuditEvent).order_by(AuditEvent.id.desc()).limit(300)).all()
+    rows = sv.audit_rows(db, user, limit=300)
     return render(request, "audit.html", user, rows=rows)
 
 
@@ -553,7 +553,7 @@ def _csv(rows, header, filename):
 @app.get("/audit.csv")
 def audit_csv(user=Depends(current_user), db=Depends(get_db)):
     require(user, "audit.view", user.unit)
-    rows = db.scalars(select(AuditEvent).order_by(AuditEvent.id)).all()
+    rows = sv.audit_rows(db, user)
     return _csv([(r.id, r.at.isoformat(), r.user.name if r.user else "", r.role or "", r.action, r.object_type,
                   r.object_id or "", r.detail) for r in rows],
                 ["id", "at", "user", "role", "action", "object", "object_id", "detail"], "pcm-audit.csv")

@@ -39,9 +39,36 @@ def previous_periods(period: str, n: int) -> list[str]:
     return out
 
 
-def audit(db: Session, user: User | None, action: str, object_type: str, object_id: int | None = None, **detail):
+def audit(db: Session, user: User | None, action: str, object_type: str, object_id: int | None = None, *,
+          unit_id: int | None, **detail):
+    """Append an audit event. ``unit_id`` is required (keyword-only) so every caller decides which unit's
+    log the event belongs to; None means group-wide, visible only to group-level users."""
     db.add(AuditEvent(at=now(), user_id=user.id if user else None, role=user.role if user else None,
-                      action=action, object_type=object_type, object_id=object_id, detail=detail))
+                      action=action, object_type=object_type, object_id=object_id, unit_id=unit_id, detail=detail))
+
+
+def unit_ids_under(db: Session, unit: Unit) -> set[int]:
+    """Ids of ``unit`` and every unit below it, from one query (a large chain has thousands of units)."""
+    children: dict[int, list[int]] = {}
+    for uid, parent_id in db.execute(select(Unit.id, Unit.parent_id)):
+        if parent_id is not None:
+            children.setdefault(parent_id, []).append(uid)
+    out, todo = set(), [unit.id]
+    while todo:
+        u = todo.pop()
+        out.add(u)
+        todo.extend(children.get(u, []))
+    return out
+
+
+def audit_rows(db: Session, user: User, limit: int | None = None) -> list[AuditEvent]:
+    """The audit events a user may see: everything for group-level users, otherwise their own scope only."""
+    q = select(AuditEvent)
+    if user.unit.parent_id is not None:
+        q = q.where(AuditEvent.unit_id.in_(unit_ids_under(db, user.unit)))
+    if limit:
+        return list(db.scalars(q.order_by(AuditEvent.id.desc()).limit(limit)))
+    return list(db.scalars(q.order_by(AuditEvent.id)))
 
 
 # ------------------------------------------------------------------ scope

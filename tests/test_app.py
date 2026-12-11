@@ -103,7 +103,7 @@ def test_csv_exports(client):
     r = client.get(f"/export/{director.unit_id}.csv")
     assert r.status_code == 200 and "text/csv" in r.headers["content-type"]
     r = client.get("/audit.csv")
-    assert r.status_code == 200 and "entry" in r.text or "seed" in r.text
+    assert r.status_code == 200 and "login" in r.text  # the director's own sign-in; group-wide events are hidden
 
 
 def test_bulk_scoring_matches_department_scoring(client):

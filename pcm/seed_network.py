@@ -181,7 +181,7 @@ def seed_network(reset: bool = True, months: int = 6) -> dict:
     worst_er = s.query(Unit).filter(Unit.name == "Emergency and Trauma").first()
     s.add(Flag(unit_id=worst_er.id, raised_by_id=ceo.id, raised_at=t_now - timedelta(days=4),
                question="Triage times have been above the limit three days running. What is the plan?"))
-    audit(s, None, "seed", "database", None, note=f"Synthetic {NETWORK} loaded")
+    audit(s, None, "seed", "database", None, unit_id=None, note=f"Synthetic {NETWORK} loaded")
     s.commit()
     s.close()
     return stats

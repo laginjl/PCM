@@ -219,6 +219,8 @@ class AuditEvent(Base):
     action: Mapped[str] = mapped_column(String(40))
     object_type: Mapped[str] = mapped_column(String(30))
     object_id: Mapped[int | None] = mapped_column(Integer)
+    # The unit the event concerns, so the log can be limited to a user's scope. None = group-wide (e.g. seeding).
+    unit_id: Mapped[int | None] = mapped_column(ForeignKey("units.id"), index=True)
     detail: Mapped[dict] = mapped_column(JSON, default=dict)
 
     user: Mapped[User | None] = relationship()
