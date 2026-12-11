@@ -37,6 +37,29 @@ The first screen for the group CEO, hospital directors and HODs. It shows one bi
 
 Roles: KPI owner, reviewer, HOD, quality head, hospital director, group CEO, auditor.
 
+## Permissions
+
+Who may do what is decided in one place, `pcm/permissions.py`. Every write route checks it, and the templates read the same table, so a form is shown only to roles the server will accept it from. Each check has three parts: the role must be allowed; the unit must be the user's own or below it; and any rule about the specific record must hold.
+
+| Action | Allowed |
+|---|---|
+| View pages, the command view and CSV exports | Every role, within their own unit and below |
+| Enter or correct KPI values | KPI owner (only KPIs they own), reviewer, HOD |
+| Report an incident | Every role except the auditor |
+| Record containment or review of a critical event | HOD, quality head, hospital director (not the group CEO) |
+| Raise a flag | Hospital director, group CEO, quality head |
+| Answer a flag | The HOD of that department |
+| Create a corrective action | HOD, quality head, hospital director. The action's owner must work in or above the unit |
+| Advance a corrective action | The action's owner, or the HOD, quality head or hospital director |
+| Propose a configuration change | HOD, quality head |
+| Approve or refuse a change | Hospital director, group CEO; never their own proposal |
+| Source check | Reviewer, HOD, quality head; never their own entry |
+| Audit log | Hospital director, group CEO, quality head, auditor. Hospital-level users see only their hospital's events |
+
+The auditor is read-only. Ids sent in forms (linked entries and KPIs, action owners) must belong to the unit, or the request is refused. Cross-site form posts are refused, and the session cookie is `SameSite=strict`.
+
+The demo sign-in still lets anyone pick any user, so these rules protect real data only once real sign-in replaces it.
+
 ## Run it
 
 ```bash
@@ -45,12 +68,19 @@ pip install -r requirements.txt
 python -m pcm.seed                 # loads the synthetic demo group into pcm.db (3 hospitals)
 python -m pcm.seed --hospitals 120 # or a large chain, to see the command view at scale
 python -m pcm.seed_network         # or the realistic 49-hospital "Nirvaha Health Network" (6 months of data) with the full department and NABH KPI catalogue
-uvicorn pcm.app:app --reload       # open http://127.0.0.1:8000 and pick a demo user
-pytest                             # 20 tests
+PCM_ENV=dev uvicorn pcm.app:app --reload  # open http://127.0.0.1:8000 and pick a demo user
+pytest
 python -m pcm.export_demo demo     # optional: static, clickable copy of the command view
 ```
 
-Settings: `PCM_DATABASE_URL` (default `sqlite:///./pcm.db`; any SQLAlchemy URL works) and `PCM_SECRET` (session key, which must be set in any real deployment).
+Settings:
+- `PCM_DATABASE_URL`: default `sqlite:///./pcm.db`; any SQLAlchemy URL works.
+- `PCM_SECRET`: the session-signing key, at least 32 random characters. The app refuses to start without it unless `PCM_ENV=dev`.
+- `PCM_ENV=dev`: local development only; allows a built-in session key.
+- `PCM_HTTPS_ONLY=1`: send the session cookie over HTTPS only. Set it in any deployment served over HTTPS.
+- `PCM_TRUSTED_HOSTS`: comma-separated extra `host[:port]` values that forms may be posted from, for example the public name when a reverse proxy rewrites the `Host` header.
+
+A `pcm.db` made before 12 Dec 2026 lacks the audit log's unit column: run `python -m pcm.seed` again. Schema migrations are not in place yet.
 
 Demo scenario worth opening:
 - Sign in as the **Group CEO**. Lakeview is ranked first because a critical-event review is overdue.

@@ -34,6 +34,25 @@ These are engineering choices the pilot should calibrate. None is doctrine.
 | Brief length | 5 items for the group CEO, 10 for a director | `morning_brief()` |
 | Ranking | Gate status, then shortfall from own targets, then grade | `rank_worst_first()` |
 
+## Permissions (decided 12 Dec 2026)
+
+The full table is in the README ("Permissions") and in `pcm/permissions.py`. These rows were product choices; the founder confirmed each as recommended.
+
+| Decision | Chosen | Why | Where |
+|---|---|---|---|
+| Who may report an incident | Every role except the auditor | Open reporting supports a safety culture | `ALLOWED["incident.report"]` |
+| May the group CEO record containment or review of a critical event? | No: HOD, quality head and hospital director only | These are operational steps, taken close to the event | `ALLOWED["incident.step"]` |
+| Who may advance a corrective action | Its owner, or the HOD, quality head or hospital director | The owner does the work; managers can move it on | `can()`, `action.advance` |
+| The auditor | Read-only: no write action at all | The role is defined as read-only | `ALLOWED` (checked at import) |
+| Audit log scope | Group-level users see everything; hospital-level users see their hospital and its departments | Least privilege | `audit_rows()` |
+
+Engineering choices made with it:
+
+| Default | Value | Where |
+|---|---|---|
+| CSRF defence | Refuse non-GET requests whose `Origin` or `Referer` is another site, plus a `SameSite=strict` session cookie. Per-form tokens were not added: for a single-origin app the origin check is an accepted defence and much simpler. Revisit if the app is hosted beside other sites on a shared parent domain | `same_origin()` |
+| Session key | Required (32+ characters) unless `PCM_ENV=dev` | `session_secret()` |
+
 ## KPI catalogue (pcm/catalogue.py)
 
 | Item | Status |

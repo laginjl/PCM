@@ -8,6 +8,7 @@ import csv
 import io
 import os
 import random
+from collections.abc import Collection
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -24,8 +25,7 @@ from . import db as dbm
 from . import permissions as perm
 from . import scoring as sc
 from . import services as sv
-from .models import (ROLES, Action, Base, ChangeRequest, Entry, Flag, Incident, Kpi, SourceCheck, Unit,
-                     User)
+from .models import ROLES, Action, Base, ChangeRequest, Entry, Flag, Incident, Kpi, SourceCheck, Unit, User
 
 HERE = Path(__file__).parent
 DEV_SECRET = "dev-only-change-me"
@@ -56,7 +56,7 @@ templates = Jinja2Templates(directory=HERE / "templates")
 templates.env.globals.update(PILLARS=sc.PILLARS, PILLAR_LABELS=sc.PILLAR_LABELS, ROLES=ROLES, can=perm.can)
 
 
-def same_origin(request: Request, extra_hosts: set[str] = frozenset()) -> bool:
+def same_origin(request: Request, extra_hosts: Collection[str] = ()) -> bool:
     """CSRF defence: a state-changing request must come from a page on this site.
 
     Browsers send Origin (or at least Referer) on every cross-site POST, so a missing or foreign value is refused.
@@ -481,6 +481,7 @@ def propose_change(unit_id: int = Form(...), kind: str = Form(...), kpi_id: str 
     if kind.startswith("kpi_") and kpi is None:
         raise HTTPException(400, "Choose the KPI to change.")
     if kind in ("kpi_target", "kpi_floor", "kpi_weight"):
+        assert kpi is not None  # guaranteed by the check above
         field = kind.split("_")[1]
         old, new = {field: getattr(kpi, field)}, {field: _parse(float, new_value, "value")}
         if field in ("target", "floor"):
@@ -489,6 +490,7 @@ def propose_change(unit_id: int = Form(...), kind: str = Form(...), kpi_id: str 
             if t == f:
                 raise HTTPException(400, "Target and floor must differ.")
     elif kind == "kpi_na":
+        assert kpi is not None
         old, new = {"not_applicable": kpi.not_applicable}, {"not_applicable": not kpi.not_applicable}
     elif kind == "pillar_weights":
         weights = {}
