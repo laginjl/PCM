@@ -65,7 +65,7 @@ The demo sign-in still lets anyone pick any user, so these rules protect real da
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-python -m pcm.seed                 # loads the synthetic demo group into pcm.db (3 hospitals)
+python -m pcm.seed                 # builds pcm.db through the migrations and loads the synthetic demo group (3 hospitals)
 python -m pcm.seed --hospitals 120 # or a large chain, to see the command view at scale
 python -m pcm.seed_network         # or the realistic 49-hospital "Nirvaha Health Network" (6 months of data) with the full department and NABH KPI catalogue
 PCM_ENV=dev uvicorn pcm.app:app --reload  # open http://127.0.0.1:8000 and pick a demo user
@@ -80,7 +80,7 @@ Settings:
 - `PCM_HTTPS_ONLY=1`: send the session cookie over HTTPS only. Set it in any deployment served over HTTPS.
 - `PCM_TRUSTED_HOSTS`: comma-separated extra `host[:port]` values that forms may be posted from, for example the public name when a reverse proxy rewrites the `Host` header.
 
-A `pcm.db` made before 12 Dec 2026 lacks the audit log's unit column: run `python -m pcm.seed` again. Schema migrations are not in place yet.
+The schema is managed by Alembic migrations, and the app refuses to start on a database that isn't at the latest one. To bring an existing database up to date, back it up and run `alembic upgrade head`. A `pcm.db` made before 12 Dec 2026 predates migrations: run `python -m pcm.seed` again. See [docs/MIGRATIONS.md](docs/MIGRATIONS.md).
 
 Demo scenario worth opening:
 - Sign in as the **Group CEO**. Lakeview is ranked first because a critical-event review is overdue.

@@ -99,13 +99,11 @@ def test_schema_problem_explains_each_state(eng, monkeypatch):
 def test_app_refuses_to_start_on_an_unmigrated_database():
     from pcm.app import app
     dbm.configure("sqlite://")
-    with pytest.raises(RuntimeError, match="empty"):
-        with TestClient(app):
-            pass
+    with pytest.raises(RuntimeError, match="empty"), TestClient(app):
+        pass
     Base.metadata.create_all(dbm.engine())
-    with pytest.raises(RuntimeError, match="before migrations"):
-        with TestClient(app):
-            pass
+    with pytest.raises(RuntimeError, match="before migrations"), TestClient(app):
+        pass
     dbm.drop_everything()
     dbm.migrate()
     with TestClient(app) as c:

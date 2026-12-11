@@ -53,6 +53,18 @@ Engineering choices made with it:
 | CSRF defence | Refuse non-GET requests whose `Origin` or `Referer` is another site, plus a `SameSite=strict` session cookie. Per-form tokens were not added: for a single-origin app the origin check is an accepted defence and much simpler. Revisit if the app is hosted beside other sites on a shared parent domain | `same_origin()` |
 | Session key | Required (32+ characters) unless `PCM_ENV=dev` | `session_secret()` |
 
+## Database migrations (decided 12 Dec 2026)
+
+Confirmed by the founder as recommended. Rules for writing migrations are in `docs/MIGRATIONS.md`.
+
+| Decision | Chosen | Why | Where |
+|---|---|---|---|
+| How the schema is built and changed | Alembic migrations only; no `create_all` anywhere in the app or seeds | A pilot database must be changed in place, never rebuilt | `pcm/migrations/` |
+| Startup on an out-of-date database | Refuse to start, with a message saying what to run; never upgrade automatically | Changing a hospital's database is a deliberate step taken after a backup, not a side effect of a restart | `lifespan`, `schema_problem()` |
+| Tests | The seeds, and so the tests, run the real migrations | The tests check the schema that is actually deployed; it costs about 1 second | `pcm/seed.py`, `tests/test_migrations.py` |
+| Timezone-aware timestamps | Separate follow-up, not part of the baseline | Changes the deadline maths and display; it will be the first real migration | — |
+| Constraint names | A fixed naming convention on `Base.metadata` | Migrations can find and change constraints on SQLite and PostgreSQL | `NAMING_CONVENTION` |
+
 ## KPI catalogue (pcm/catalogue.py)
 
 | Item | Status |
