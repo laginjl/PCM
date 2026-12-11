@@ -20,13 +20,13 @@
 {% for e in current %}<tr class="{{ 'red' if (kpi.lower_is_better and e.value >= kpi.floor) or (not kpi.lower_is_better and e.value <= kpi.floor) }}">
 <td>{{ e.entry_date.strftime('%d %b') }}</td><td>{{ e.case_ref or '' }}</td><td>{{ e.value }}</td>
 <td>{{ e.entered_by.name }} · {{ e.entered_at.strftime('%d %b %H:%M') }}{% if e.late %} · <b>late</b>{% endif %}{% if e.supersedes_id %} · <b>edited (was {{ e.supersedes.value }})</b>{% endif %}</td>
-<td><a href="/entry/{{ e.id }}">history</a> · <a href="/incidents/new?unit_id={{ kpi.unit_id }}&entry_id={{ e.id }}&kpi_id={{ kpi.id }}">report incident</a></td></tr>
+<td><a href="/entry/{{ e.id }}">history</a>{% if can(user, 'incident.report', kpi.unit) %} · <a href="/incidents/new?unit_id={{ kpi.unit_id }}&entry_id={{ e.id }}&kpi_id={{ kpi.id }}">report incident</a>{% endif %}</td></tr>
 {% endfor %}</table>
 
 <h2>Linked incidents</h2>
 {% for i in incidents %}<p><a href="/incidents/{{ i.id }}">{{ i.priority }} · {{ i.title }}</a></p>{% else %}<p class="muted">None linked.</p>{% endfor %}
 
-{% if user.role in ('hod','quality') %}
+{% if can(user, 'change.propose', kpi.unit) %}
 <h2>Propose a change</h2>
 <form method="post" action="/changes"><input type="hidden" name="unit_id" value="{{ kpi.unit_id }}"><input type="hidden" name="kpi_id" value="{{ kpi.id }}">
 <select name="kind"><option value="kpi_target">Target</option><option value="kpi_floor">Floor</option><option value="kpi_weight">Weight in pillar</option><option value="kpi_na">Toggle not applicable</option></select>
@@ -34,7 +34,7 @@
 {% endif %}
 <h2>Change history</h2>
 {% for c in changes %}<p>{{ c.proposed_at.strftime('%d %b %Y') }} · {{ c.kind }} {{ c.old_value }} → {{ c.new_value }} · {{ c.status }} · proposed by {{ c.proposed_by.name }}{% if c.decided_by %}, decided by {{ c.decided_by.name }}{% endif %} · “{{ c.reason }}”</p>{% else %}<p class="muted">No changes.</p>{% endfor %}
-{% if user.role in ('director','ceo','quality') %}
+{% if can(user, 'flag.raise', kpi.unit) %}
 <form method="post" action="/flags"><input type="hidden" name="unit_id" value="{{ kpi.unit_id }}"><input type="hidden" name="kpi_id" value="{{ kpi.id }}"><input name="question" required placeholder="Ask the department about this KPI" size="60"><button>Raise flag</button></form>
 {% endif %}
 {% endblock %}

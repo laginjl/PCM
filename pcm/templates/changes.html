@@ -6,7 +6,7 @@
 {% for c in rows %}<tr><td>{{ c.proposed_at.strftime('%d %b %H:%M') }}</td><td>{{ c.unit.name }}</td><td>{{ c.kind }}{% if c.kpi %} · {{ c.kpi.code }}{% endif %}</td>
 <td>{{ c.old_value }} → {{ c.new_value }}</td><td>{{ c.reason }}</td><td>{{ c.proposed_by.name }}</td>
 <td>{{ c.status }}{% if c.decided_by %} by {{ c.decided_by.name }}{% endif %}</td>
-<td>{% if c.status == 'pending' and user.role in ('director','ceo') and c.proposed_by_id != user.id %}
+<td>{% if c.status == 'pending' and can(user, 'change.decide', c.unit, c) %}
 <form method="post" action="/changes/{{ c.id }}/approve" class="inline"><input name="note" placeholder="Note"><button>Approve</button></form>
 <form method="post" action="/changes/{{ c.id }}/refuse" class="inline"><button>Refuse</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="8" class="muted">No changes yet.</td></tr>{% endfor %}</table>

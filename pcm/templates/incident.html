@@ -14,7 +14,7 @@
 </table>
 {% for e in entries %}<p>Linked entry: <a href="/entry/{{ e.id }}">{{ e.kpi.code }} {{ e.case_ref or '' }} = {{ e.value }}</a></p>{% endfor %}
 {% for k in kpis %}<p>Linked KPI: <a href="/kpi/{{ k.id }}">{{ k.code }} {{ k.name }}</a></p>{% endfor %}
-{% if inc.critical and user.role in ('hod','quality','director') %}
+{% if inc.critical and can(user, 'incident.step', inc.unit) %}
 {% if not inc.contained_at %}<form method="post" action="/incidents/{{ inc.id }}/contain"><button>Record containment</button></form>
 {% elif not inc.reviewed_at %}<form method="post" action="/incidents/{{ inc.id }}/review"><button>Record root-cause review and action plan approved</button></form>{% endif %}
 {% endif %}

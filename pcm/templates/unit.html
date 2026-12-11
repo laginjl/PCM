@@ -23,7 +23,7 @@
 <p class="muted">Ranked by gate status, then distance below own targets. Grades built on different weights are not compared directly.</p>
 {% else %}
 {% if weight_errors %}<p class="warn">{{ weight_errors|join(' ') }}</p>{% endif %}
-<p><a class="btn" href="/grid/{{ unit.id }}">Entry grid</a> <a class="btn" href="/incidents/new?unit_id={{ unit.id }}">Report incident</a> <a class="btn" href="/source-check/{{ unit.id }}">Source check</a> <a class="btn" href="/export/{{ unit.id }}.csv">Export Excel (CSV)</a></p>
+<p>{% if can(user, 'entry.write', unit) %}<a class="btn" href="/grid/{{ unit.id }}">Entry grid</a> {% endif %}{% if can(user, 'incident.report', unit) %}<a class="btn" href="/incidents/new?unit_id={{ unit.id }}">Report incident</a> {% endif %}<a class="btn" href="/source-check/{{ unit.id }}">Source check</a> <a class="btn" href="/export/{{ unit.id }}.csv">Export Excel (CSV)</a></p>
 <h2>KPIs</h2>
 <table>
 <tr><th>KPI</th><th>Pillar</th><th>Value</th><th>Target / floor</th><th>Score</th><th>State</th><th>Owner</th><th>Last entry</th><th></th></tr>
@@ -51,23 +51,23 @@
 <h2 id="flags">Flags</h2>
 {% for f in flags %}<div class="flag"><b>{{ f.raised_by.name }}</b> asked {{ f.raised_at.strftime('%d %b') }}: {{ f.question }}
 {% if f.answer %}<div class="answer"><b>{{ f.answered_by.name }}</b>: {{ f.answer }}</div>
-{% elif user.role == 'hod' and user.unit_id == unit.id %}<form method="post" action="/flags/{{ f.id }}/answer"><input name="answer" required placeholder="Answer"><button>Answer</button></form>
+{% elif can(user, 'flag.answer', unit) %}<form method="post" action="/flags/{{ f.id }}/answer"><input name="answer" required placeholder="Answer"><button>Answer</button></form>
 {% else %}<div class="muted">Awaiting HOD answer</div>{% endif %}</div>{% else %}<p class="muted">No flags.</p>{% endfor %}
-{% if user.role in ('director','ceo','quality') %}
+{% if can(user, 'flag.raise', unit) %}
 <form method="post" action="/flags"><input type="hidden" name="unit_id" value="{{ unit.id }}"><input name="question" required placeholder="Ask this department a question" size="60"><button>Raise flag</button></form>
 {% endif %}
 
 <h2 id="actions">Corrective actions (CARE)</h2>
 <table><tr><th>Action</th><th>Owner</th><th>Due</th><th>Stage</th><th></th></tr>
 {% for a in actions %}<tr class="{{ 'red' if not a.closed_at and a.due_date < now.date() }}"><td>{{ a.title }}</td><td>{{ a.owner.name }}</td><td>{{ a.due_date }}</td><td>{{ a.stage }}</td>
-<td>{% if a.stage != 'closed' %}<form method="post" action="/actions/{{ a.id }}/advance"><button>Next stage</button></form>{% endif %}</td></tr>
+<td>{% if a.stage != 'closed' and can(user, 'action.advance', unit, a) %}<form method="post" action="/actions/{{ a.id }}/advance"><button>Next stage</button></form>{% endif %}</td></tr>
 {% else %}<tr><td colspan="5" class="muted">None.</td></tr>{% endfor %}</table>
-{% if user.role in ('hod','quality','director') %}
+{% if can(user, 'action.create', unit) %}
 <form method="post" action="/actions"><input type="hidden" name="unit_id" value="{{ unit.id }}">
 <input name="title" required placeholder="Corrective action"> <select name="owner_id">{% for s in staff %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select>
 <input type="date" name="due_date" required> <button>Add action</button></form>
 {% endif %}
-{% if user.role in ('hod','quality') %}
+{% if can(user, 'change.propose', unit) %}
 <h2>Propose a change to department weights</h2>
 <form method="post" action="/changes"><input type="hidden" name="unit_id" value="{{ unit.id }}"><input type="hidden" name="kind" value="pillar_weights">
 <input name="new_value" size="60" value="{% for p, w in (unit.weights or {}).items() %}{{ p }}={{ w }}{{ ',' if not loop.last }}{% endfor %}">

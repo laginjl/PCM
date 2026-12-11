@@ -184,3 +184,26 @@ def test_g5_change_input_errors_are_400_not_500(client):
                                          "new_value": "lots"}).status_code == 400
     assert client.post("/changes", data={**base, "kind": "pillar_weights", "new_value": "safety"}).status_code == 400
     assert client.post("/changes", data={**base, "kind": "pillar_weights", "new_value": "safety=x"}).status_code == 400
+
+
+# ---- the UI shows a form only to roles the server would accept it from
+
+UI_MARKERS = {  # action -> text that only appears with the form or button for it
+    "incident.report": ">Report incident</a>",
+    "flag.raise": ">Raise flag</button>",
+    "action.create": ">Add action</button>",
+    "action.advance": ">Next stage</button>",
+    "change.propose": "Propose a change to department weights",
+    "entry.write": ">Entry grid</a>",
+    "audit.view": ">Audit log</a>",
+}
+
+
+@pytest.mark.parametrize("role", sorted(PEOPLE))
+def test_ui_matches_server(client, role):
+    er = northside_er()
+    add(Action(unit_id=er.id, title="Fix", owner_id=anita().id, due_date=date.today()))
+    login(client, user(PEOPLE[role]))
+    page = client.get(f"/unit/{er.id}").text
+    for action, marker in UI_MARKERS.items():
+        assert (marker in page) == (role in ALLOWED[action]), (role, action)

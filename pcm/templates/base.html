@@ -17,9 +17,9 @@
     {% if user.role != 'owner' %}<a href="/command">Command view</a>{% endif %}
     <a href="/brief">Morning brief</a>
     <a href="/unit/{{ user.unit_id }}">My scope</a>
-    {% if user.role in ('owner','reviewer','hod') %}<a href="/grid/{{ user.unit_id }}">Entry grid</a>{% endif %}
+    {% if can(user, 'entry.write', user.unit) %}<a href="/grid/{{ user.unit_id }}">Entry grid</a>{% endif %}
     <a href="/changes">Changes</a>
-    {% if user.role in ('director','ceo','quality','auditor') %}<a href="/audit">Audit log</a>{% endif %}
+    {% if can(user, 'audit.view', user.unit) %}<a href="/audit">Audit log</a>{% endif %}
   </nav>
   <div class="who">{{ user.name }} · {{ ROLES[user.role] }} · <a href="/logout">switch user</a></div>
   {% endif %}
