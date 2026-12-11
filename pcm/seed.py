@@ -100,7 +100,8 @@ def seed(reset: bool = True, hospitals: int = 3) -> None:
     s.flush()
     ceo = User(name="A. Rao (Group CEO)", role="ceo", unit_id=group.id)
     gq = User(name="M. Iyer (Group Quality)", role="quality", unit_id=group.id)
-    s.add_all([ceo, gq])
+    auditor = User(name="K. Das (Group Auditor)", role="auditor", unit_id=group.id)
+    s.add_all([ceo, gq, auditor])
 
     sites = [("Northside Hospital", 1.0, 0.85, "South", "Bengaluru", 0.0),
              ("Lakeview Hospital", 0.7, 0.65, "West", "Pune", -0.04),

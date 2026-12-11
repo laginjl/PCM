@@ -88,7 +88,8 @@ def seed_network(reset: bool = True, months: int = 6) -> dict:
     s.add(group)
     s.flush()
     s.add_all([User(name="A. Rao (Group CEO)", role="ceo", unit_id=group.id),
-               User(name="M. Iyer (Group Quality)", role="quality", unit_id=group.id)])
+               User(name="M. Iyer (Group Quality)", role="quality", unit_id=group.id),
+               User(name="K. Das (Group Auditor)", role="auditor", unit_id=group.id)])
     entry_rows: list[dict] = []
     stats = {"hospitals": 0, "departments": 0, "kpis": 0, "beds": 0}
 

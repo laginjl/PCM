@@ -1,0 +1,186 @@
+"""Every write route, tried by every role, against the seeded demo group.
+
+The expected answers are written out by hand from the agreed permission table
+(README, "Permissions"). The target is Northside Emergency throughout.
+"""
+from datetime import date, datetime, timedelta
+
+import pytest
+from helpers import add, login, q, user
+from sqlalchemy import select
+
+from pcm.models import Action, ChangeRequest, Entry, Flag, Incident, Kpi, Unit
+
+PEOPLE = {
+    "ceo": "A. Rao (Group CEO)",
+    "auditor": "K. Das (Group Auditor)",
+    "director": "Dr. Northside Director",
+    "quality": "Northside Quality Head",
+    "hod": "Dr. Emergency HOD (Northside)",
+    "reviewer": "Emergency Reviewer (Northside)",
+    "owner": "Sr. Priya (Northside Emergency)",
+}
+
+ALLOWED = {
+    "entry.write": {"owner", "reviewer", "hod"},
+    "incident.report": {"owner", "reviewer", "hod", "quality", "director", "ceo"},
+    "incident.step": {"hod", "quality", "director"},
+    "flag.raise": {"director", "ceo", "quality"},
+    "flag.answer": {"hod"},
+    "action.create": {"hod", "quality", "director"},
+    "action.advance": {"hod", "quality", "director"},
+    "change.propose": {"hod", "quality"},
+    "change.decide": {"director", "ceo"},
+    "source_check": {"reviewer", "hod", "quality"},
+    "audit.view": {"director", "ceo", "quality", "auditor"},
+}
+
+
+def northside_er():
+    north = q(select(Unit).where(Unit.name == "Northside Hospital"))[0]
+    return q(select(Unit).where(Unit.name == "Emergency", Unit.parent_id == north.id))[0]
+
+
+def lakeview_er():
+    lake = q(select(Unit).where(Unit.name == "Lakeview Hospital"))[0]
+    return q(select(Unit).where(Unit.name == "Emergency", Unit.parent_id == lake.id))[0]
+
+
+def er_kpi(unit, code="ER-05"):
+    return q(select(Kpi).where(Kpi.unit_id == unit.id, Kpi.code == code))[0]
+
+
+def anita():
+    return user("Sr. Anita (Northside Emergency)")
+
+
+def attempt(c, action):
+    """Perform ``action`` on Northside Emergency as whoever is signed in."""
+    er = northside_er()
+    now = datetime.now().replace(microsecond=0)
+    if action == "entry.write":
+        kpi = q(select(Kpi).where(Kpi.unit_id == er.id, Kpi.owner_id == user(PEOPLE["owner"]).id))[0]
+        return c.post("/entries", data={"unit_id": er.id, "kpi_id": kpi.id, "entry_date": date.today().isoformat(),
+                                        "case_ref": "T-1", "value": "5"}, follow_redirects=False)
+    if action == "incident.report":
+        return c.post("/incidents", data={"unit_id": er.id, "priority": "P3", "title": "Test",
+                                          "occurred_at": now.isoformat()}, follow_redirects=False)
+    if action == "incident.step":
+        [iid] = add(Incident(unit_id=er.id, priority="P1", title="Test", reported_by_id=anita().id,
+                             reported_at=now, occurred_at=now - timedelta(hours=1)))
+        return c.post(f"/incidents/{iid}/contain", follow_redirects=False)
+    if action == "flag.raise":
+        return c.post("/flags", data={"unit_id": er.id, "question": "Why?"}, follow_redirects=False)
+    if action == "flag.answer":
+        [fid] = add(Flag(unit_id=er.id, raised_by_id=user(PEOPLE["ceo"]).id, raised_at=now, question="Why?"))
+        return c.post(f"/flags/{fid}/answer", data={"answer": "Because."}, follow_redirects=False)
+    if action == "action.create":
+        return c.post("/actions", data={"unit_id": er.id, "title": "Fix", "owner_id": anita().id,
+                                        "due_date": date.today().isoformat()}, follow_redirects=False)
+    if action == "action.advance":
+        [aid] = add(Action(unit_id=er.id, title="Fix", owner_id=anita().id, due_date=date.today()))
+        return c.post(f"/actions/{aid}/advance", follow_redirects=False)
+    if action == "change.propose":
+        return c.post("/changes", data={"unit_id": er.id, "kind": "kpi_target", "kpi_id": er_kpi(er).id,
+                                        "new_value": "92", "reason": "Test"}, follow_redirects=False)
+    if action == "change.decide":
+        kpi = er_kpi(er)
+        [cid] = add(ChangeRequest(unit_id=er.id, kind="kpi_target", kpi_id=kpi.id, old_value={"target": kpi.target},
+                                  new_value={"target": 92.0}, reason="Test",
+                                  proposed_by_id=user("M. Iyer (Group Quality)").id, proposed_at=now))
+        return c.post(f"/changes/{cid}/approve", follow_redirects=False)
+    if action == "source_check":
+        [eid] = add(Entry(kpi_id=er_kpi(er).id, period=now.strftime("%Y-%m"), entry_date=now.date(), value=5.0,
+                          entered_by_id=anita().id, entered_at=now))
+        return c.post(f"/source-check/{eid}", data={"matches": "yes"}, follow_redirects=False)
+    if action == "audit.view":
+        return c.get("/audit")
+    raise AssertionError(action)
+
+
+def test_table_covers_every_action():
+    from pcm import permissions
+    assert set(ALLOWED) == set(permissions.ALLOWED)
+
+
+@pytest.mark.parametrize("action", sorted(ALLOWED))
+@pytest.mark.parametrize("role", sorted(PEOPLE))
+def test_every_role_on_every_route(client, role, action):
+    login(client, user(PEOPLE[role]))
+    r = attempt(client, action)
+    expected = (200 if action == "audit.view" else 303) if role in ALLOWED[action] else 403
+    assert r.status_code == expected, (role, action, r.text[:200])
+
+
+def test_action_owner_can_advance_own_action(client):
+    owner = user(PEOPLE["owner"])
+    [aid] = add(Action(unit_id=northside_er().id, title="Fix", owner_id=owner.id, due_date=date.today()))
+    login(client, owner)
+    assert client.post(f"/actions/{aid}/advance", follow_redirects=False).status_code == 303
+    assert q(select(Action).where(Action.id == aid))[0].stage == "analyse"
+
+
+# ---- one regression test per gap found in the review (G1-G5)
+
+def test_g1_incident_cannot_link_another_units_entry_or_kpi(client):
+    login(client, user(PEOPLE["hod"]))
+    er, lake = northside_er(), lakeview_er()
+    foreign_entry = q(select(Entry).where(Entry.kpi_id == er_kpi(lake).id))[0]
+    base = {"unit_id": er.id, "priority": "P3", "title": "Test", "occurred_at": "2026-12-01T10:00"}
+    assert client.post("/incidents", data={**base, "entry_id": foreign_entry.id}).status_code == 400
+    assert client.post("/incidents", data={**base, "kpi_id": er_kpi(lake).id}).status_code == 400
+    assert client.post("/incidents", data={**base, "kpi_id": "abc"}).status_code == 400
+    assert client.post("/incidents", data={**base, "occurred_at": "yesterday"}).status_code == 400
+    own = q(select(Entry).where(Entry.kpi_id == er_kpi(er).id))[0]
+    r = client.post("/incidents", data={**base, "entry_id": own.id, "kpi_id": er_kpi(er).id}, follow_redirects=False)
+    assert r.status_code == 303
+
+
+def test_g2_flag_cannot_name_another_units_kpi(client):
+    login(client, user(PEOPLE["director"]))
+    r = client.post("/flags", data={"unit_id": northside_er().id, "question": "Why?", "kpi_id": er_kpi(lakeview_er()).id})
+    assert r.status_code == 400
+
+
+def test_g3_action_owner_must_be_in_scope(client):
+    login(client, user(PEOPLE["hod"]))
+    er = northside_er()
+    lake_nurse = user("Sr. Priya (Lakeview Emergency)")
+    base = {"unit_id": er.id, "title": "Fix", "due_date": "2026-12-31"}
+    assert client.post("/actions", data={**base, "owner_id": lake_nurse.id}).status_code == 400
+    assert client.post("/actions", data={**base, "owner_id": user(PEOPLE["auditor"]).id}).status_code == 400
+    assert client.post("/actions", data={**base, "owner_id": 999999}).status_code == 400
+    assert client.post("/actions", data={**base, "owner_id": anita().id, "kpi_id": er_kpi(lakeview_er()).id}).status_code == 400
+    assert client.post("/actions", data={**base, "owner_id": anita().id, "due_date": "soon"}).status_code == 400
+    # a manager above the department may own it
+    r = client.post("/actions", data={**base, "owner_id": user(PEOPLE["director"]).id}, follow_redirects=False)
+    assert r.status_code == 303
+
+
+def test_g4_auditor_cannot_advance_actions(client):
+    [aid] = add(Action(unit_id=northside_er().id, title="Fix", owner_id=anita().id, due_date=date.today()))
+    login(client, user(PEOPLE["auditor"]))
+    assert client.post(f"/actions/{aid}/advance").status_code == 403
+    assert q(select(Action).where(Action.id == aid))[0].stage == "calibrate"
+
+
+def test_g5_change_cannot_target_another_hospitals_kpi(client):
+    login(client, user(PEOPLE["hod"]))
+    lake_kpi = er_kpi(lakeview_er())
+    before = lake_kpi.target
+    r = client.post("/changes", data={"unit_id": northside_er().id, "kind": "kpi_target", "kpi_id": lake_kpi.id,
+                                      "new_value": "1", "reason": "Test"})
+    assert r.status_code == 400
+    assert q(select(ChangeRequest)) == []
+    assert q(select(Kpi).where(Kpi.id == lake_kpi.id))[0].target == before
+
+
+def test_g5_change_input_errors_are_400_not_500(client):
+    login(client, user(PEOPLE["hod"]))
+    er = northside_er()
+    base = {"unit_id": er.id, "reason": "Test"}
+    assert client.post("/changes", data={**base, "kind": "kpi_target", "new_value": "92"}).status_code == 400
+    assert client.post("/changes", data={**base, "kind": "kpi_target", "kpi_id": er_kpi(er).id,
+                                         "new_value": "lots"}).status_code == 400
+    assert client.post("/changes", data={**base, "kind": "pillar_weights", "new_value": "safety"}).status_code == 400
+    assert client.post("/changes", data={**base, "kind": "pillar_weights", "new_value": "safety=x"}).status_code == 400

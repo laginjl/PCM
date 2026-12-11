@@ -20,6 +20,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import api as pcm_api
 from . import db as dbm
+from . import permissions as perm
 from . import scoring as sc
 from . import services as sv
 from .models import (ROLES, Action, AuditEvent, Base, ChangeRequest, Entry, Flag, Incident, Kpi, SourceCheck, Unit,
@@ -78,6 +79,41 @@ def render(request: Request, name: str, user: User | None, **ctx):
 def require_scope(user: User, unit: Unit):
     if not sv.in_scope(user, unit):
         raise HTTPException(403, "Outside your scope")
+
+
+def require(user: User, action: str, unit: Unit, obj=None):
+    """Refuse with 403 unless pcm.permissions allows ``action`` (role, scope and object rules)."""
+    if not sv.in_scope(user, unit):
+        raise HTTPException(403, "Outside your scope")
+    if not perm.can(user, action, unit, obj):
+        raise HTTPException(403, perm.DENIED[action])
+
+
+def _opt_int(raw: str, what: str) -> int | None:
+    """An optional id from a form field: blank means none; anything else must be a whole number."""
+    if not raw.strip():
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        raise HTTPException(400, f"Invalid {what}.") from None
+
+
+def _kpi_in(db, kpi_id: int | None, unit: Unit) -> Kpi | None:
+    """The KPI, which must belong to ``unit``; ids from forms are never trusted."""
+    if kpi_id is None:
+        return None
+    kpi = db.get(Kpi, kpi_id)
+    if kpi is None or kpi.unit_id != unit.id:
+        raise HTTPException(400, "That KPI does not belong to this unit.")
+    return kpi
+
+
+def _parse(fn, raw: str, what: str):
+    try:
+        return fn(raw)
+    except ValueError:
+        raise HTTPException(400, f"Invalid {what}.") from None
 
 
 def fmt(v, unit_label=""):
@@ -222,12 +258,12 @@ def add_entries(request: Request, unit_id: int = Form(...), kpi_id: list[int] = 
             continue
         kpi = db.get(Kpi, kid)
         if not kpi or not sv.can_enter(user, kpi):
-            raise HTTPException(403, "You are not an owner of this KPI")
-        ed = date.fromisoformat(d)
+            raise HTTPException(403, perm.DENIED["entry.write"])
+        ed = _parse(date.fromisoformat, d, "entry date")
         t = sv.now()
         late = t > datetime.combine(ed, datetime.min.time()) + timedelta(days=1, hours=23, minutes=59)  # due within 24h of day end
         e = Entry(kpi_id=kpi.id, period=sv.period_of(ed), entry_date=ed, case_ref=ref.strip() or None,
-                  value=float(val), entered_by_id=user.id, entered_at=t, source=kpi.source,
+                  value=_parse(float, val, "value"), entered_by_id=user.id, entered_at=t, source=kpi.source,
                   trust_tier=kpi.trust_tier, late=late)
         db.add(e)
         db.flush()
@@ -242,7 +278,7 @@ def correct_entry(entry_id: int, value: float = Form(...), reason_code: str = Fo
                   user=Depends(current_user), db=Depends(get_db)):
     old = db.get(Entry, entry_id) or _404()
     if not sv.can_enter(user, old.kpi):
-        raise HTTPException(403)
+        raise HTTPException(403, perm.DENIED["entry.write"])
     if db.scalars(select(Entry).where(Entry.supersedes_id == old.id)).first():
         raise HTTPException(409, "This entry was already corrected; correct the latest version.")
     full_reason = f"{reason_code}: {reason}".strip(": ")
@@ -264,7 +300,7 @@ def correct_entry(entry_id: int, value: float = Form(...), reason_code: str = Fo
 def incident_form(request: Request, unit_id: int, entry_id: int | None = None, kpi_id: int | None = None,
                   user=Depends(current_user), db=Depends(get_db)):
     unit = db.get(Unit, unit_id) or _404()
-    require_scope(user, unit)
+    require(user, "incident.report", unit)
     return render(request, "incident_new.html", user, unit=unit, entry_id=entry_id, kpi_id=kpi_id,
                   now=sv.now().strftime("%Y-%m-%dT%H:%M"))
 
@@ -274,12 +310,19 @@ def create_incident(unit_id: int = Form(...), priority: str = Form(...), title: 
                     description: str = Form(""), occurred_at: str = Form(...), entry_id: str = Form(""),
                     kpi_id: str = Form(""), user=Depends(current_user), db=Depends(get_db)):
     unit = db.get(Unit, unit_id) or _404()
-    require_scope(user, unit)
+    require(user, "incident.report", unit)
     if priority not in ("P1", "P2", "P3", "P4"):
         raise HTTPException(400)
+    occurred = _parse(datetime.fromisoformat, occurred_at, "time of occurrence")
+    kpi = _kpi_in(db, _opt_int(kpi_id, "KPI"), unit)
+    eid = _opt_int(entry_id, "entry")
+    if eid is not None:
+        entry = db.get(Entry, eid)
+        if entry is None or entry.kpi.unit_id != unit.id:
+            raise HTTPException(400, "That entry does not belong to this unit.")
     inc = Incident(unit_id=unit.id, priority=priority, title=title, description=description, reported_by_id=user.id,
-                   reported_at=sv.now(), occurred_at=datetime.fromisoformat(occurred_at),
-                   linked_entry_ids=[int(entry_id)] if entry_id else [], linked_kpi_ids=[int(kpi_id)] if kpi_id else [])
+                   reported_at=sv.now(), occurred_at=occurred,
+                   linked_entry_ids=[eid] if eid is not None else [], linked_kpi_ids=[kpi.id] if kpi else [])
     db.add(inc)
     db.flush()
     sv.audit(db, user, "incident.create", "incident", inc.id, priority=priority, title=title)
@@ -302,9 +345,7 @@ def incident_page(inc_id: int, request: Request, user=Depends(current_user), db=
 @app.post("/incidents/{inc_id}/{step}")
 def incident_step(inc_id: int, step: str, user=Depends(current_user), db=Depends(get_db)):
     inc = db.get(Incident, inc_id) or _404()
-    require_scope(user, inc.unit)
-    if user.role not in ("hod", "quality", "director"):
-        raise HTTPException(403, "Only the HOD, quality head or director can record this step.")
+    require(user, "incident.step", inc.unit)
     if step == "contain" and inc.contained_at is None:
         inc.contained_at, inc.contained_by_id = sv.now(), user.id
     elif step == "review" and inc.reviewed_at is None:
@@ -324,8 +365,9 @@ def incident_step(inc_id: int, step: str, user=Depends(current_user), db=Depends
 def raise_flag(unit_id: int = Form(...), question: str = Form(...), kpi_id: str = Form(""),
                user=Depends(current_user), db=Depends(get_db)):
     unit = db.get(Unit, unit_id) or _404()
-    require_scope(user, unit)
-    f = Flag(unit_id=unit.id, kpi_id=int(kpi_id) if kpi_id else None, raised_by_id=user.id, raised_at=sv.now(),
+    require(user, "flag.raise", unit)
+    kpi = _kpi_in(db, _opt_int(kpi_id, "KPI"), unit)
+    f = Flag(unit_id=unit.id, kpi_id=kpi.id if kpi else None, raised_by_id=user.id, raised_at=sv.now(),
              question=question)
     db.add(f)
     db.flush()
@@ -337,8 +379,7 @@ def raise_flag(unit_id: int = Form(...), question: str = Form(...), kpi_id: str 
 @app.post("/flags/{flag_id}/answer")
 def answer_flag(flag_id: int, answer: str = Form(...), user=Depends(current_user), db=Depends(get_db)):
     f = db.get(Flag, flag_id) or _404()
-    if user.unit_id != f.unit_id or user.role != "hod":
-        raise HTTPException(403, "The department's HOD answers flags.")
+    require(user, "flag.answer", f.unit)
     f.answer, f.answered_by_id, f.answered_at = answer, user.id, sv.now()
     sv.audit(db, user, "flag.answer", "flag", f.id)
     db.commit()
@@ -349,9 +390,13 @@ def answer_flag(flag_id: int, answer: str = Form(...), user=Depends(current_user
 def create_action(unit_id: int = Form(...), title: str = Form(...), owner_id: int = Form(...),
                   due_date: str = Form(...), kpi_id: str = Form(""), user=Depends(current_user), db=Depends(get_db)):
     unit = db.get(Unit, unit_id) or _404()
-    require_scope(user, unit)
-    a = Action(unit_id=unit.id, title=title, owner_id=owner_id, due_date=date.fromisoformat(due_date),
-               kpi_id=int(kpi_id) if kpi_id else None)
+    require(user, "action.create", unit)
+    owner = db.get(User, owner_id)
+    if owner is None or owner.role == "auditor" or not sv.in_scope(owner, unit):
+        raise HTTPException(400, "The action's owner must work in or above this unit.")
+    kpi = _kpi_in(db, _opt_int(kpi_id, "KPI"), unit)
+    a = Action(unit_id=unit.id, title=title, owner_id=owner.id, due_date=_parse(date.fromisoformat, due_date, "due date"),
+               kpi_id=kpi.id if kpi else None)
     db.add(a)
     db.flush()
     sv.audit(db, user, "action.create", "action", a.id, title=title)
@@ -362,7 +407,7 @@ def create_action(unit_id: int = Form(...), title: str = Form(...), owner_id: in
 @app.post("/actions/{action_id}/advance")
 def advance_action(action_id: int, user=Depends(current_user), db=Depends(get_db)):
     a = db.get(Action, action_id) or _404()
-    require_scope(user, a.unit)
+    require(user, "action.advance", a.unit, a)
     stages = ["calibrate", "analyse", "refine", "execute", "closed"]
     i = stages.index(a.stage)
     if i < len(stages) - 1:
@@ -387,15 +432,15 @@ def changes(request: Request, user=Depends(current_user), db=Depends(get_db)):
 def propose_change(unit_id: int = Form(...), kind: str = Form(...), kpi_id: str = Form(""), reason: str = Form(...),
                    new_value: str = Form(""), user=Depends(current_user), db=Depends(get_db)):
     unit = db.get(Unit, unit_id) or _404()
-    require_scope(user, unit)
-    if user.role not in ("hod", "quality"):
-        raise HTTPException(403, "Changes are proposed by the HOD or quality head.")
+    require(user, "change.propose", unit)
     if not reason.strip():
         raise HTTPException(400, "A reason is required.")
-    kpi = db.get(Kpi, int(kpi_id)) if kpi_id else None
+    kpi = _kpi_in(db, _opt_int(kpi_id, "KPI"), unit)
+    if kind.startswith("kpi_") and kpi is None:
+        raise HTTPException(400, "Choose the KPI to change.")
     if kind in ("kpi_target", "kpi_floor", "kpi_weight"):
         field = kind.split("_")[1]
-        old, new = {field: getattr(kpi, field)}, {field: float(new_value)}
+        old, new = {field: getattr(kpi, field)}, {field: _parse(float, new_value, "value")}
         if field in ("target", "floor"):
             t = new["target"] if field == "target" else kpi.target
             f = new["floor"] if field == "floor" else kpi.floor
@@ -407,10 +452,10 @@ def propose_change(unit_id: int = Form(...), kind: str = Form(...), kpi_id: str 
         weights = {}
         for part in new_value.split(","):
             if part.strip():
-                p, v = part.split("=")
-                if p.strip() not in sc.PILLARS:
+                p, sep, v = part.partition("=")
+                if not sep or p.strip() not in sc.PILLARS:
                     raise HTTPException(400, f"Unknown pillar {p}")
-                weights[p.strip()] = float(v)
+                weights[p.strip()] = _parse(float, v, f"weight for {p.strip()}")
         errs = sc.check_weights(weights, unit.template or "")
         if errs:
             raise HTTPException(400, " ".join(errs))
@@ -429,11 +474,7 @@ def propose_change(unit_id: int = Form(...), kind: str = Form(...), kpi_id: str 
 @app.post("/changes/{cid}/{decision}")
 def decide_change(cid: int, decision: str, note: str = Form(""), user=Depends(current_user), db=Depends(get_db)):
     c = db.get(ChangeRequest, cid) or _404()
-    require_scope(user, c.unit)
-    if user.role not in ("director", "ceo"):
-        raise HTTPException(403, "Only the director (or group CEO) approves configuration changes.")
-    if c.proposed_by_id == user.id:
-        raise HTTPException(403, "Nobody approves their own change.")
+    require(user, "change.decide", c.unit, c)
     if c.status != "pending" or decision not in ("approve", "refuse"):
         raise HTTPException(400)
     c.status = "approved" if decision == "approve" else "refused"
@@ -476,11 +517,7 @@ def source_check(unit_id: int, request: Request, user=Depends(current_user), db=
 def record_check(entry_id: int, matches: str = Form(...), note: str = Form(""), user=Depends(current_user),
                  db=Depends(get_db)):
     e = db.get(Entry, entry_id) or _404()
-    require_scope(user, e.kpi.unit)
-    if user.role not in ("reviewer", "hod", "quality"):
-        raise HTTPException(403)
-    if e.entered_by_id == user.id:
-        raise HTTPException(403, "You cannot check your own entry.")
+    require(user, "source_check", e.kpi.unit, e)
     db.add(SourceCheck(entry_id=e.id, checked_by_id=user.id, checked_at=sv.now(), matches=matches == "yes", note=note))
     sv.audit(db, user, "source_check", "entry", e.id, matches=matches == "yes")
     db.commit()
@@ -499,8 +536,7 @@ def brief(request: Request, user=Depends(current_user), db=Depends(get_db)):
 
 @app.get("/audit", response_class=HTMLResponse)
 def audit_page(request: Request, user=Depends(current_user), db=Depends(get_db)):
-    if user.role not in ("director", "ceo", "quality", "auditor"):
-        raise HTTPException(403)
+    require(user, "audit.view", user.unit)
     rows = db.scalars(select(AuditEvent).order_by(AuditEvent.id.desc()).limit(300)).all()
     return render(request, "audit.html", user, rows=rows)
 
@@ -516,8 +552,7 @@ def _csv(rows, header, filename):
 
 @app.get("/audit.csv")
 def audit_csv(user=Depends(current_user), db=Depends(get_db)):
-    if user.role not in ("director", "ceo", "quality", "auditor"):
-        raise HTTPException(403)
+    require(user, "audit.view", user.unit)
     rows = db.scalars(select(AuditEvent).order_by(AuditEvent.id)).all()
     return _csv([(r.id, r.at.isoformat(), r.user.name if r.user else "", r.role or "", r.action, r.object_type,
                   r.object_id or "", r.detail) for r in rows],

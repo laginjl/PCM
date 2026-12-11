@@ -1,37 +1,10 @@
 """End-to-end smoke tests against the seeded demo database (in memory)."""
 import pytest
-from fastapi.testclient import TestClient
+from helpers import login, q, user
 from sqlalchemy import select
 
 from pcm import db as dbm
-from pcm import seed
-from pcm.models import AuditEvent, ChangeRequest, Entry, Kpi, Unit, User
-
-
-@pytest.fixture()
-def client():
-    dbm.configure("sqlite://")
-    seed.seed()
-    from pcm.app import app
-    with TestClient(app) as c:
-        yield c
-
-
-def q(stmt):
-    s = dbm.session()
-    try:
-        return s.scalars(stmt).all()
-    finally:
-        s.close()
-
-
-def user(name_like):
-    return q(select(User).where(User.name.like(name_like)))[0]
-
-
-def login(c, u):
-    r = c.post("/login", data={"user_id": u.id}, follow_redirects=False)
-    assert r.status_code == 303
+from pcm.models import AuditEvent, ChangeRequest, Entry, Kpi, Unit
 
 
 def test_login_required(client):
