@@ -234,3 +234,41 @@ def test_every_audit_event_from_a_route_names_its_unit(client):
             attempt(client, action)
     rows = q(select(AuditEvent).where(AuditEvent.action != "seed"))
     assert rows and all(r.unit_id is not None for r in rows)
+
+
+# ---- G7: cross-site requests are refused; G8: no silent default secret
+
+def test_g7_cross_site_posts_are_refused(client):
+    hod = user(PEOPLE["hod"])
+    for headers in ({"Origin": "https://evil.example"}, {"Origin": "null"},
+                    {"Referer": "https://evil.example/page"}):
+        assert client.post("/login", data={"user_id": hod.id}, headers=headers).status_code == 403, headers
+    for headers in ({"Origin": "http://testserver"}, {"Referer": "http://testserver/login"}, {}):
+        r = client.post("/login", data={"user_id": hod.id}, headers=headers, follow_redirects=False)
+        assert r.status_code == 303, headers
+    assert client.get("/brief", headers={"Origin": "https://evil.example"}).status_code == 200  # reads are not blocked
+
+
+def test_g7_session_cookie_is_same_site_strict(client):
+    r = client.post("/login", data={"user_id": user(PEOPLE["hod"]).id}, follow_redirects=False)
+    assert "samesite=strict" in r.headers["set-cookie"].lower()
+
+
+def test_g7_trusted_hosts_from_environment():
+    from pcm.app import trusted_hosts
+    assert trusted_hosts({"PCM_TRUSTED_HOSTS": "Gate.Example.org, 10.0.0.5:8443"}) == {"gate.example.org", "10.0.0.5:8443"}
+    assert trusted_hosts({}) == set()
+
+
+def test_g8_secret_fails_closed_outside_dev():
+    from pcm.app import DEV_SECRET, session_secret
+    with pytest.raises(RuntimeError):
+        session_secret({})
+    with pytest.raises(RuntimeError):
+        session_secret({"PCM_SECRET": "short"})
+    with pytest.raises(RuntimeError):
+        session_secret({"PCM_SECRET": DEV_SECRET})
+    key = "k" * 40
+    assert session_secret({"PCM_SECRET": key}) == key
+    assert session_secret({"PCM_ENV": "dev"}) == DEV_SECRET
+    assert session_secret({"PCM_ENV": "dev", "PCM_SECRET": key}) == key

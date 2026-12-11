@@ -10,9 +10,10 @@ import os
 import random
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
@@ -27,11 +28,52 @@ from .models import (ROLES, Action, Base, ChangeRequest, Entry, Flag, Incident, 
                      User)
 
 HERE = Path(__file__).parent
+DEV_SECRET = "dev-only-change-me"
+
+
+def session_secret(env=os.environ) -> str:
+    """The session-signing key. Fails closed: outside development (PCM_ENV=dev) a real key is required."""
+    secret = env.get("PCM_SECRET", "")
+    if env.get("PCM_ENV") == "dev":
+        return secret or DEV_SECRET
+    if len(secret) < 32 or secret == DEV_SECRET:
+        raise RuntimeError("Set PCM_SECRET to a random key of at least 32 characters "
+                           "(or PCM_ENV=dev for local development only).")
+    return secret
+
+
+def trusted_hosts(env=os.environ) -> set[str]:
+    """Extra host[:port] values a form may be posted from, e.g. the public name behind a reverse proxy."""
+    return {h.strip().lower() for h in env.get("PCM_TRUSTED_HOSTS", "").split(",") if h.strip()}
+
+
 app = FastAPI(title="PrecisionGate (pilot MVP)")
-app.add_middleware(SessionMiddleware, secret_key=os.environ.get("PCM_SECRET", "dev-only-change-me"))
+# SameSite=strict: the browser never sends the session cookie on a request started by another site.
+app.add_middleware(SessionMiddleware, secret_key=session_secret(), same_site="strict",
+                   https_only=os.environ.get("PCM_HTTPS_ONLY") == "1")
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 templates = Jinja2Templates(directory=HERE / "templates")
 templates.env.globals.update(PILLARS=sc.PILLARS, PILLAR_LABELS=sc.PILLAR_LABELS, ROLES=ROLES, can=perm.can)
+
+
+def same_origin(request: Request, extra_hosts: set[str] = frozenset()) -> bool:
+    """CSRF defence: a state-changing request must come from a page on this site.
+
+    Browsers send Origin (or at least Referer) on every cross-site POST, so a missing or foreign value is refused.
+    Requests with neither header are not from a browser form and cannot carry a victim's cookie; they are allowed.
+    """
+    source = request.headers.get("origin") or request.headers.get("referer")
+    if source is None:
+        return True
+    netloc = urlsplit(source).netloc.lower()  # "null" (opaque origin) gives ""
+    return bool(netloc) and (netloc == request.headers.get("host", "").lower() or netloc in extra_hosts)
+
+
+@app.middleware("http")
+async def _csrf_origin_check(request: Request, call_next):
+    if request.method not in ("GET", "HEAD", "OPTIONS") and not same_origin(request, trusted_hosts()):
+        return PlainTextResponse("Cross-site request refused.", status_code=403)
+    return await call_next(request)
 
 
 @app.middleware("http")
