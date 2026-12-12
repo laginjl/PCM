@@ -1,4 +1,4 @@
-"""Data model for PrecisionCare OS (pilot MVP).
+"""Data model for PrecisionGate (pilot MVP).
 
 Entries, audit events and configuration changes are append-only: a
 correction creates a new Entry that supersedes the old one, and nothing
@@ -35,6 +35,10 @@ class Unit(Base):
     level: Mapped[str] = mapped_column(String(20))  # group | hospital | department
     template: Mapped[str | None] = mapped_column(String(30))  # department template
     profile: Mapped[str | None] = mapped_column(String(20))  # corporate | trust | government
+    region: Mapped[str | None] = mapped_column(String(40))  # grouping for large chains (hospitals only)
+    city: Mapped[str | None] = mapped_column(String(60))
+    kind: Mapped[str | None] = mapped_column(String(20))  # hospital type: flagship | multi | secondary
+    beds: Mapped[int | None] = mapped_column(Integer)
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("units.id"))
     weights: Mapped[dict] = mapped_column(JSON, default=dict)  # pillar weights used for this unit's grade
     lambdas: Mapped[dict] = mapped_column(JSON, default=dict)  # this unit's weight per pillar inside its parent
@@ -76,6 +80,8 @@ class Kpi(Base):
     not_applicable: Mapped[bool] = mapped_column(Boolean, default=False)
     na_reason: Mapped[str | None] = mapped_column(Text)
     config_version: Mapped[int] = mapped_column(Integer, default=1)
+    frequency: Mapped[str] = mapped_column(String(10), default="daily")  # daily | weekly | monthly reporting
+    kpi_class: Mapped[str | None] = mapped_column(String(10))  # NABH | NABH-S | Core | Hosp (see catalogue.py)
     illustrative: Mapped[bool] = mapped_column(Boolean, default=True)  # targets not yet ratified by the hospital
 
     unit: Mapped[Unit] = relationship()

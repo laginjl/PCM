@@ -10,6 +10,8 @@ import random
 from datetime import date, datetime, timedelta
 
 from . import db as dbm
+from sqlalchemy import insert
+
 from .models import Base, Entry, Flag, Incident, Kpi, Unit, User
 from .services import audit, now, period_of, previous_periods
 
@@ -58,7 +60,33 @@ def _good(rng, target, floor, quality):
     return round(v, 1)
 
 
-def seed(reset: bool = True) -> None:
+REGIONS = {
+    "North": ["Delhi", "Gurugram", "Noida", "Jaipur", "Chandigarh", "Lucknow", "Dehradun", "Ludhiana", "Amritsar", "Agra"],
+    "South": ["Bengaluru", "Chennai", "Hyderabad", "Kochi", "Mysuru", "Coimbatore", "Mangaluru", "Visakhapatnam", "Madurai", "Thiruvananthapuram"],
+    "West": ["Mumbai", "Pune", "Ahmedabad", "Surat", "Nagpur", "Goa", "Nashik", "Vadodara", "Rajkot", "Kolhapur"],
+    "East": ["Kolkata", "Bhubaneswar", "Patna", "Ranchi", "Guwahati", "Siliguri", "Cuttack", "Durgapur", "Jamshedpur", "Shillong"],
+    "Central": ["Bhopal", "Indore", "Raipur", "Jabalpur", "Gwalior", "Ujjain", "Bilaspur", "Sagar", "Satna", "Rewa"],
+}
+SITES = ["Central", "North", "South", "East", "West", "City", "Old Town", "Ring Road", "Lake Road", "Station Road"]
+
+
+def _generated_hospitals(n: int, rng: random.Random):
+    """Names for a large synthetic chain: city + site, spread across regions."""
+    out, cities = [], [(r, c) for r, cs in REGIONS.items() for c in cs]
+    i = 0
+    while len(out) < n:
+        region, city = cities[i % len(cities)]
+        site = SITES[(i // len(cities)) % len(SITES)]
+        # most hospitals are decent; a tail is weak, a few are excellent
+        q = min(0.97, max(0.35, rng.betavariate(6, 2.2)))
+        drift = rng.choice([0.0, 0.0, 0.04, -0.05, 0.08, -0.1])  # per-month change in quality, for visible trends
+        out.append((f"{city} {site}", rng.choice([0.6, 0.8, 1.0, 1.0, 1.2]), q, region, city, drift))
+        i += 1
+    return out
+
+
+def seed(reset: bool = True, hospitals: int = 3) -> None:
+    """Load the synthetic group. hospitals > 3 adds generated sites for a large-chain demo."""
     eng = dbm.engine()
     if reset:
         Base.metadata.drop_all(eng)
@@ -74,13 +102,17 @@ def seed(reset: bool = True) -> None:
     gq = User(name="M. Iyer (Group Quality)", role="quality", unit_id=group.id)
     s.add_all([ceo, gq])
 
-    hospitals = [("Northside Hospital", 1.0, 0.85), ("Lakeview Hospital", 0.7, 0.65), ("Riverbend Hospital", 0.5, 0.8)]
-    for hname, lam, quality in hospitals:
+    sites = [("Northside Hospital", 1.0, 0.85, "South", "Bengaluru", 0.0),
+             ("Lakeview Hospital", 0.7, 0.65, "West", "Pune", -0.04),
+             ("Riverbend Hospital", 0.5, 0.8, "East", "Kolkata", 0.03)]
+    sites += _generated_hospitals(max(0, hospitals - 3), random.Random(7))
+    entry_rows: list[dict] = []
+    for hname, lam, quality, region, city, drift in sites:
         h = Unit(name=hname, level="hospital", parent_id=group.id, profile="corporate", weights=HOSP_W,
-                 lambdas={p: lam for p in HOSP_W})
+                 lambdas={p: lam for p in HOSP_W}, region=region, city=city)
         s.add(h)
         s.flush()
-        short = hname.split()[0]
+        short = hname.split()[0] if hname.endswith("Hospital") else hname
         director = User(name=f"Dr. {short} Director", role="director", unit_id=h.id)
         qh = User(name=f"{short} Quality Head", role="quality", unit_id=h.id)
         s.add_all([director, qh])
@@ -108,7 +140,7 @@ def seed(reset: bool = True) -> None:
                 s.add(k)
                 s.flush()
                 dq = quality if dname != "Marketing" else 0.85
-                for per in reversed(previous_periods(period_of(t_now), 3)):
+                for age, per in reversed(list(enumerate(previous_periods(period_of(t_now), 3)))):
                     y, m = map(int, per.split("-"))
                     start = date(y, m, 1)
                     last_day = (date(y + m // 12, m % 12 + 1, 1) - timedelta(days=1)).day
@@ -116,13 +148,19 @@ def seed(reset: bool = True) -> None:
                     for day in days:
                         n = int(rate) + (1 if rng.random() < rate % 1 else 0)
                         for c in range(n):
-                            v = _good(rng, target, floor, min(1.0, dq + rng.uniform(-0.2, 0.25)))
+                            q_month = dq - drift * age if dname != "Marketing" else dq
+                            v = _good(rng, target, floor, min(1.0, max(0.0, q_month + rng.uniform(-0.2, 0.25))))
                             ed = start.replace(day=day)
                             owner = n1 if (day + c) % 2 else n2
-                            s.add(Entry(kpi_id=k.id, period=per, entry_date=ed, case_ref=f"{code}-{per}-{day:02d}{c}",
-                                        value=v, entered_by_id=owner.id,
-                                        entered_at=datetime.combine(ed, datetime.min.time()) + timedelta(hours=9 + c),
-                                        trust_tier=2 if code.startswith("ER") else 3))
+                            entry_rows.append(dict(kpi_id=k.id, period=per, entry_date=ed,
+                                                   case_ref=f"{code}-{per}-{day:02d}{c}", value=v, entered_by_id=owner.id,
+                                                   entered_at=datetime.combine(ed, datetime.min.time()) + timedelta(hours=9 + c),
+                                                   trust_tier=2 if code.startswith("ER") else 3, late=False))
+        if len(entry_rows) > 20000:
+            s.execute(insert(Entry), entry_rows)
+            entry_rows.clear()
+    if entry_rows:
+        s.execute(insert(Entry), entry_rows)
     s.flush()
 
     # A door-to-balloon case entered, then edited, with no incident report (Overview p.05).
@@ -153,11 +191,37 @@ def seed(reset: bool = True) -> None:
                    occurred_at=t_now - timedelta(hours=6)))
     s.add(Flag(unit_id=lake_er.id, raised_by_id=ceo.id, raised_at=t_now - timedelta(days=4),
                question="Why is the triage KPI below floor three days running?"))
+    # In a large chain, scatter further critical events: mostly closed, some open, a few overdue.
+    if hospitals > 3:
+        erng = random.Random(11)
+        titles = ["Wrong-site procedure averted at time-out", "Delayed response to deteriorating patient",
+                  "Medication given to wrong patient", "Fall with injury in observation bay",
+                  "Blood transfusion reaction missed for 40 minutes", "Oxygen supply interruption"]
+        for h in s.query(Unit).filter(Unit.level == "hospital", Unit.parent_id == group.id).offset(3).all():
+            r = erng.random()
+            if r > 0.35:
+                continue
+            dept = erng.choice([d for d in h.children if d.template == "critical_care"])
+            hod = s.query(User).filter(User.unit_id == dept.id, User.role == "hod").first()
+            kind = "closed" if r > 0.10 else ("open" if r > 0.04 else "breach")
+            occurred = t_now - timedelta(days=erng.randint(10, 25) if kind != "open" else 0, hours=erng.randint(2, 20))
+            inc = Incident(unit_id=dept.id, priority="P1", title=erng.choice(titles), description="Synthetic example.",
+                           reported_by_id=hod.id, reported_at=occurred + timedelta(hours=1), occurred_at=occurred)
+            if kind in ("closed", "breach"):
+                inc.contained_at, inc.contained_by_id = occurred + timedelta(hours=erng.randint(2, 20)), hod.id
+            if kind == "closed":
+                inc.reviewed_at, inc.reviewed_by_id = occurred + timedelta(days=erng.randint(3, 6)), hod.id
+            s.add(inc)
     audit(s, None, "seed", "database", None, note="Synthetic demo data loaded")
     s.commit()
     s.close()
 
 
 if __name__ == "__main__":
-    seed()
-    print("Seeded demo data.")
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Load synthetic demo data.")
+    ap.add_argument("--hospitals", type=int, default=3, help="number of hospitals (e.g. 120 for a large-chain demo)")
+    n = ap.parse_args().hospitals
+    seed(hospitals=n)
+    print(f"Seeded demo data with {n} hospitals.")

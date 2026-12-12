@@ -1,8 +1,8 @@
-# PrecisionCare OS — pilot MVP
+# PrecisionGate — pilot MVP
 
-PrecisionCare OS is the software form of **PCM (Precision Care Management)**: a performance and governance layer that sits on top of NABH/JCI accreditation and makes every department's priorities explicit, measured and owned.
+PrecisionGate is the software form of **PCM (Precision Care Management)**: a performance and governance layer that sits on top of NABH/JCI accreditation and makes every department's priorities explicit, measured and owned.
 
-This repository holds the **Emergency Department pilot MVP** described in *PCM v2.0 — Unified Framework and PrecisionCare OS Blueprint (Proposal)*. It runs on **synthetic demo data only**: a fictional three-hospital group. Targets and floors are illustrative until a hospital ratifies them.
+This repository holds the **Emergency Department pilot MVP** described in *PCM v2.0 — Unified Framework and PrecisionGate Blueprint (Proposal)*. It runs on **synthetic demo data only**: a fictional three-hospital group. Targets and floors are illustrative until a hospital ratifies them.
 
 > Status: proposal-stage software. Scoring defaults await founder ratification. See [docs/DECISIONS.md](docs/DECISIONS.md).
 
@@ -17,6 +17,10 @@ It replaces the three v1 formulas: Constitution S = 2K + A, the Map's dual pipel
 - **Ranking.** Worst first, by gate status, then distance below each unit's own targets. Grades built on different weights are not compared directly.
 
 The pure engine is in `pcm/scoring.py`, and `tests/test_scoring.py` reproduces the v2.0 worked example.
+
+## The command view
+
+The first screen for the group CEO, hospital directors and HODs. It shows one big score for your scope, the safety gate, the five pillars, and a short "needs attention today" list. Below that are all your hospitals at once, as a dot strip and colour-coded tiles, with search, region filters and sort options. Click a hospital, then a department, then a KPI to drill down. Each level animates in. It is built to stay fast for chains of 150 or more hospitals. See [docs/DESIGN.md](docs/DESIGN.md) for the research behind it.
 
 ## What the MVP does
 
@@ -38,9 +42,12 @@ Roles: KPI owner, reviewer, HOD, quality head, hospital director, group CEO, aud
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-python -m pcm.seed                 # loads the synthetic demo group into pcm.db
+python -m pcm.seed                 # loads the synthetic demo group into pcm.db (3 hospitals)
+python -m pcm.seed --hospitals 120 # or a large chain, to see the command view at scale
+python -m pcm.seed_network         # or the realistic 49-hospital "Nirvaha Health Network" (6 months of data) with the full department and NABH KPI catalogue
 uvicorn pcm.app:app --reload       # open http://127.0.0.1:8000 and pick a demo user
-pytest                             # 18 tests
+pytest                             # 20 tests
+python -m pcm.export_demo demo     # optional: static, clickable copy of the command view
 ```
 
 Settings: `PCM_DATABASE_URL` (default `sqlite:///./pcm.db`; any SQLAlchemy URL works) and `PCM_SECRET` (session key, which must be set in any real deployment).
