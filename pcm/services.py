@@ -118,12 +118,25 @@ def aggregate(kpi: Kpi, values: list[float]) -> float | None:
     return statistics.median(values) if kpi.aggregation == "median" else statistics.fmean(values)
 
 
+def is_due(kpi: Kpi, period: str, at: datetime | None = None) -> bool:
+    """Whether a KPI with no entries counts as overdue yet.
+
+    Closed months: always. The open month: daily KPIs after day 1, weekly after
+    day 7, monthly only once the month closes.
+    """
+    at = at or now()
+    if period != period_of(at):
+        return period < period_of(at)
+    freq = getattr(kpi, "frequency", None) or "daily"
+    return {"daily": at.day > 1, "weekly": at.day > 7}.get(freq, False)
+
+
 def kpi_view(db: Session, kpi: Kpi, period: str, entries: list[Entry] | None = None,
              incidents: list[Incident] | None = None) -> KpiView:
     if entries is None:
         entries = current_entries(db, [kpi.id], period)
     na = kpi.not_applicable or kpi.pillar in (kpi.unit.na_pillars or [])
-    state = sc.kpi_state(len(entries), kpi.min_volume, not_applicable=na)
+    state = sc.kpi_state(len(entries), kpi.min_volume, not_applicable=na, due=is_due(kpi, period))
     value = aggregate(kpi, [e.value for e in entries])
     x = sc.normalise(value, kpi.target, kpi.floor) if state == "submitted" else None
     tier = max((e.trust_tier for e in entries), default=kpi.trust_tier)
@@ -160,9 +173,60 @@ def score_unit(db: Session, unit: Unit, period: str, at: datetime | None = None)
             by_kpi.setdefault(e.kpi_id, []).append(e)
         results = [kpi_view(db, k, period, by_kpi.get(k.id, []), incidents).result for k in kpis]
         return sc.score_department(unit.id, unit.name, results, unit.weights or {}, unit_gate(db, unit, period, at))
-    children = [score_unit(db, c, period, at) for c in unit.children]
-    lambdas = {c.id: (c.lambdas or {}) for c in unit.children}
-    return sc.roll_up(unit.id, unit.name, children, unit.weights or {}, lambdas)
+    return _score_bulk(db, unit, period, at)
+
+
+def _score_bulk(db: Session, root: Unit, period: str, at: datetime) -> sc.UnitScore:
+    """Score a whole subtree with a handful of queries (large chains score in well under a second).
+
+    Gives the same result as scoring each department on its own.
+    """
+    units = db.scalars(select(Unit)).all()
+    kids: dict[int | None, list[Unit]] = {}
+    for u in units:
+        kids.setdefault(u.parent_id, []).append(u)
+    for v in kids.values():
+        v.sort(key=lambda u: u.id)
+    depts, stack = [], [root]
+    while stack:
+        u = stack.pop()
+        if u.level == "department":
+            depts.append(u.id)
+        stack.extend(kids.get(u.id, []))
+    kpis_by_unit: dict[int, list[Kpi]] = {}
+    for k in db.scalars(select(Kpi).where(Kpi.unit_id.in_(depts)).order_by(Kpi.id)).all():
+        kpis_by_unit.setdefault(k.unit_id, []).append(k)
+    kpi_ids = [k.id for ks in kpis_by_unit.values() for k in ks]
+    rows = db.execute(select(Entry.id, Entry.kpi_id, Entry.value, Entry.trust_tier, Entry.supersedes_id)
+                      .where(Entry.kpi_id.in_(kpi_ids), Entry.period == period)).all() if kpi_ids else []
+    superseded = {r.supersedes_id for r in rows if r.supersedes_id}
+    vals: dict[int, list] = {}
+    for r in rows:
+        if r.id not in superseded:
+            vals.setdefault(r.kpi_id, []).append(r)
+    events: dict[int, list] = {}
+    for i in db.scalars(select(Incident).where(Incident.unit_id.in_(depts), Incident.priority == "P1")).all():
+        events.setdefault(i.unit_id, []).append(sc.CriticalEvent(i.occurred_at, i.contained_at, i.reviewed_at))
+    pstart = period_start(period)
+
+    def rec(u: Unit) -> sc.UnitScore:
+        if u.level == "department":
+            results = []
+            for k in kpis_by_unit.get(u.id, []):
+                es = vals.get(k.id, [])
+                na = k.not_applicable or k.pillar in (u.na_pillars or [])
+                state = sc.kpi_state(len(es), k.min_volume, not_applicable=na, due=is_due(k, period, at))
+                value = aggregate(k, [e.value for e in es])
+                x = sc.normalise(value, k.target, k.floor) if state == "submitted" else None
+                tier = max((e.trust_tier for e in es), default=k.trust_tier)
+                results.append(sc.KpiResult(k.id, k.pillar, k.weight, state, value=value, x=x, trust_tier=tier,
+                                            volume=len(es)))
+            return sc.score_department(u.id, u.name, results, u.weights or {},
+                                       sc.gate_for(events.get(u.id, []), at, pstart))
+        ch = kids.get(u.id, [])
+        return sc.roll_up(u.id, u.name, [rec(c) for c in ch], u.weights or {}, {c.id: (c.lambdas or {}) for c in ch})
+
+    return rec(root)
 
 
 def shortfall_of(u: sc.UnitScore) -> float:

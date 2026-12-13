@@ -131,3 +131,32 @@ def test_csv_exports(client):
     assert r.status_code == 200 and "text/csv" in r.headers["content-type"]
     r = client.get("/audit.csv")
     assert r.status_code == 200 and "entry" in r.text or "seed" in r.text
+
+
+def test_bulk_scoring_matches_department_scoring(client):
+    from pcm import services as sv
+    from pcm import scoring as sc
+    s = dbm.session()
+    try:
+        hosp = s.scalars(select(Unit).where(Unit.name == "Lakeview Hospital")).one()
+        period = sv.period_of(sv.now())
+        bulk = sv.score_unit(s, hosp, period)
+        for child, d in zip(bulk.children, hosp.children):
+            one = sv.score_unit(s, d, period)  # department path: per-KPI views
+            assert child.grade == pytest.approx(one.grade)
+            assert child.gate.status == one.gate.status
+            assert sc.tier(child.grade) == sc.tier(one.grade)
+    finally:
+        s.close()
+
+
+def test_command_feed(client):
+    ceo = user("%Group CEO%")
+    login(client, ceo)
+    d = client.get("/api/tree").json()
+    root = d["root"]
+    assert root["level"] == "group" and len(root["children"]) == 3
+    assert root["gate"]["breach"] >= 1 and d["attention"][0]["kind"] == "breach"
+    er = root["children"][0]["children"][0]
+    assert er["kpis"] and {"target", "floor", "value", "state"} <= set(er["kpis"][0])
+    assert client.get("/command").status_code == 200

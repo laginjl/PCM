@@ -3,14 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}PrecisionCare OS{% endblock %}</title>
+<link rel="icon" type="image/svg+xml" href="/static/brand/favicon.svg">
+<link rel="apple-touch-icon" href="/static/brand/app-icon.svg">
+<title>{% block title %}PrecisionGate{% endblock %}</title>
 <link rel="stylesheet" href="/static/style.css">
+{% block head %}{% endblock %}
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="/">PrecisionCare OS <span class="tag">pilot MVP</span></a>
+  <a class="brand" href="/"><img src="/static/brand/symbol-white.svg" alt="" width="26" height="26"><span>Precision<b>Gate</b></span> <span class="tag">pilot MVP</span></a>
   {% if user %}
   <nav>
+    {% if user.role != 'owner' %}<a href="/command">Command view</a>{% endif %}
     <a href="/brief">Morning brief</a>
     <a href="/unit/{{ user.unit_id }}">My scope</a>
     {% if user.role in ('owner','reviewer','hod') %}<a href="/grid/{{ user.unit_id }}">Entry grid</a>{% endif %}

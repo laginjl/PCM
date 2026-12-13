@@ -1,4 +1,4 @@
-"""PrecisionCare OS - pilot MVP web application.
+"""PrecisionGate - pilot MVP web application.
 
 Run:  python -m pcm.seed  &&  uvicorn pcm.app:app --reload
 """
@@ -18,6 +18,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from starlette.middleware.sessions import SessionMiddleware
 
+from . import api as pcm_api
 from . import db as dbm
 from . import scoring as sc
 from . import services as sv
@@ -25,11 +26,19 @@ from .models import (ROLES, Action, AuditEvent, Base, ChangeRequest, Entry, Flag
                      User)
 
 HERE = Path(__file__).parent
-app = FastAPI(title="PrecisionCare OS (pilot MVP)")
+app = FastAPI(title="PrecisionGate (pilot MVP)")
 app.add_middleware(SessionMiddleware, secret_key=os.environ.get("PCM_SECRET", "dev-only-change-me"))
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 templates = Jinja2Templates(directory=HERE / "templates")
 templates.env.globals.update(PILLARS=sc.PILLARS, PILLAR_LABELS=sc.PILLAR_LABELS, ROLES=ROLES)
+
+
+@app.middleware("http")
+async def _invalidate_cache(request: Request, call_next):
+    response = await call_next(request)
+    if request.method == "POST":
+        pcm_api.bump()  # any write may change a score
+    return response
 
 
 @app.on_event("startup")
@@ -109,7 +118,26 @@ def logout(request: Request):
 def home(user: User = Depends(current_user)):
     if user.role == "owner":
         return RedirectResponse(f"/grid/{user.unit_id}", status_code=303)
-    return RedirectResponse("/brief", status_code=303)
+    return RedirectResponse("/command", status_code=303)
+
+
+@app.get("/command", response_class=HTMLResponse)
+def command(request: Request, user=Depends(current_user)):
+    """The visual command view: chain -> hospital -> department -> KPI."""
+    return render(request, "command.html", user)
+
+
+@app.get("/api/tree")
+def api_tree(period: str | None = None, user=Depends(current_user), db=Depends(get_db)):
+    return pcm_api.tree(db, user, period)
+
+
+@app.get("/api/series/{unit_id}")
+def api_series(unit_id: int, user=Depends(current_user), db=Depends(get_db)):
+    """Weekly KPI series for one hospital or department (KPI trend charts)."""
+    unit = db.get(Unit, unit_id) or _404()
+    require_scope(user, unit)
+    return pcm_api.series(db, unit)
 
 
 # ---------------------------------------------------------------- drill-down

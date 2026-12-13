@@ -1,12 +1,16 @@
-:root{--ink:#1d2430;--muted:#667085;--line:#e4e7ec;--bg:#f7f8fa;--red:#b42318;--amber:#b54708;--green:#067647;--blue:#1849a9}
+:root{--ink:#142238;--muted:#5B6B80;--line:#E2E8F0;--bg:#F3F6FA;--red:#b42318;--amber:#b54708;--green:#067647;--blue:#1849a9}
 *{box-sizing:border-box}
-body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+body{margin:0;font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
 a{color:var(--blue)}
-header.top{display:flex;flex-wrap:wrap;gap:1rem;align-items:center;padding:.6rem 1.2rem;background:#fff;border-bottom:1px solid var(--line)}
-.brand{font-weight:700;text-decoration:none;color:var(--ink)}
-.tag{font-size:.7rem;font-weight:600;background:#eef4ff;color:var(--blue);padding:.1rem .4rem;border-radius:4px;margin-left:.3rem}
-header nav{display:flex;gap:1rem;flex:1}
-.who{color:var(--muted);font-size:.85rem}
+header.top{display:flex;flex-wrap:wrap;gap:.4rem 1.4rem;align-items:center;padding:.7rem 1.4rem;background:#142238;color:#fff}
+.brand{font-family:Inter,system-ui,sans-serif;font-weight:600;font-size:1.05rem;text-decoration:none;color:#fff;letter-spacing:-.01em;display:flex;align-items:center;gap:.5rem}
+.brand b{color:#6FA8F0;font-weight:600}
+.brand img{display:block;flex:none}
+.tag{font-size:.68rem;font-weight:600;background:rgba(255,255,255,.14);color:#d7e5ff;padding:.12rem .45rem;border-radius:4px}
+header nav{display:flex;flex-wrap:wrap;gap:.2rem;flex:1}
+header nav a{color:#d7e5ff;text-decoration:none;padding:.35rem .7rem;border-radius:7px;font-size:.93rem}
+header nav a:hover{background:rgba(255,255,255,.1);color:#fff}
+.who{color:#aebfdc;font-size:.85rem}.who a{color:#fff}
 main{max-width:1100px;margin:0 auto;padding:1.2rem}
 footer{max-width:1100px;margin:2rem auto;padding:0 1.2rem;color:var(--muted);font-size:.8rem}
 h1{font-size:1.4rem;margin:.2rem 0 1rem}h2{font-size:1.1rem;margin-top:1.8rem}
@@ -39,3 +43,4 @@ button,.btn{background:var(--blue);color:#fff;border:0;border-radius:6px;padding
 table.grid input.val{width:7rem;text-align:right}
 table.grid input.val.out{border-color:var(--red);background:#fef3f2;color:var(--red)}
 table.grid select.kpi{max-width:22rem}
+@media(max-width:700px){header.top{padding:.6rem .8rem;gap:.3rem}header nav:has(a:only-child){display:none}.who{margin-left:auto}header nav{flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;order:3;margin:0 -.4rem}header nav a{white-space:nowrap;flex:none}.who{order:2;font-size:.78rem}}
