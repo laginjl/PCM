@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Access · PrecisionGate{% endblock %}
+{% block content %}
+<h1>Who can see what</h1>
+<div class="rule-box">
+{% if user.role == 'ceo' %}
+<p><b>You decide access at group level.</b></p>
+<ul>
+<li>Give senior leadership access to the whole group or to chosen hospitals.</li>
+<li>Let a hospital director see another hospital. Only you can do this.</li>
+<li>People who work inside a hospital get their access from that hospital's director, so they are not listed here.</li>
+</ul>
+{% else %}
+<p><b>You are the sole authority for access in {{ user.unit.name }}.</b></p>
+<ul>
+<li>Give a manager (for example operations or finance) the whole hospital, or only some departments.</li>
+<li>Let an HOD change their own KPI weights without asking you each time.</li>
+<li>Block anyone in your hospital from a department or from everything. A block overrides everything else.</li>
+<li>Access to other hospitals is given by the group CEO.</li>
+</ul>
+{% endif %}
+</div>
+
+{% for g, rows in groups.items() %}
+<section class="acc-group">
+<h2>{{ g }}</h2>
+{% for r in rows %}{% set p = r.user %}
+<div class="acc-person" id="u{{ p.id }}">
+  <div><div class="nm">{{ p.name.split(' (')[0] }}</div><div class="ttl">{{ p.title or ROLES[p.role] }} · {{ p.unit.name }}</div></div>
+  <div>
+    <div class="acc-chips">
+      <span class="acc-chip default" title="What their role gives them">{{ r.default }}</span>
+      {% for gr in r.grants %}
+      <span class="acc-chip {{ gr.kind }}" title="Given by {{ gr.granted_by.name }} on {{ gr.granted_at.strftime('%d %b %Y') }}{% if gr.note %}: {{ gr.note }}{% endif %}">{{ KIND_LABELS[gr.kind] }} {{ gr.unit.name }}
+        <form method="post" action="/access/{{ gr.id }}/revoke"><button aria-label="Remove" title="Remove">×</button></form></span>
+      {% endfor %}
+    </div>
+    <form class="acc-add" method="post" action="/access/grant">
+      <input type="hidden" name="user_id" value="{{ p.id }}">
+      <select name="kind" aria-label="Type">
+        <option value="view">Give access to</option>
+        {% if user.role == 'director' and p.role == 'hod' %}<option value="kpi_weights">Let change KPI weights in</option>{% endif %}
+        <option value="restrict">Block from</option>
+      </select>
+      <select name="unit_id" aria-label="Where">
+        {% for u, depth in units %}{% if not (user.role == 'ceo' and depth == 2) %}
+        <option value="{{ u.id }}">{{ '— ' * depth }}{{ u.name }}{% if depth == 0 %} (everything){% endif %}</option>{% endif %}{% endfor %}
+      </select>
+      <input name="note" placeholder="Why (optional)" size="18">
+      <button class="g-btn sm">Apply</button>
+    </form>
+  </div>
+</div>
+{% endfor %}
+</section>
+{% else %}<p class="muted">Nobody to manage yet.</p>{% endfor %}
+
+<h2>Your recent access decisions</h2>
+<table><tr><th>When</th><th>Person</th><th>Access</th><th>Status</th></tr>
+{% for h in history %}<tr><td>{{ h.granted_at.strftime('%d %b %H:%M') }}</td><td>{{ h.user.name }}</td><td>{{ KIND_LABELS[h.kind] }} {{ h.unit.name }}{% if h.note %} <span class="muted">· {{ h.note }}</span>{% endif %}</td>
+<td>{{ 'Active' if h.active else 'Removed ' ~ h.revoked_at.strftime('%d %b') }}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">None yet.</td></tr>{% endfor %}</table>
+<p class="g-fine">Every change is in the audit log. Nothing is deleted: removed access stays on record.</p>
+{% endblock %}

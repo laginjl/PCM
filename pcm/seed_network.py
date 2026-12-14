@@ -15,6 +15,7 @@ from datetime import date, datetime, timedelta
 
 from sqlalchemy import insert
 
+from .seed_governance import add_demo
 from . import db as dbm
 from .catalogue import DEPARTMENTS, HOSPITAL_TYPES, TEMPLATE_WEIGHTS, departments_for
 from .models import Base, Entry, Flag, Incident, Kpi, Unit, User
@@ -180,6 +181,8 @@ def seed_network(reset: bool = True, months: int = 6) -> dict:
     worst_er = s.query(Unit).filter(Unit.name == "Emergency and Trauma").first()
     s.add(Flag(unit_id=worst_er.id, raised_by_id=ceo.id, raised_at=t_now - timedelta(days=4),
                question="Triage times have been above the limit three days running. What is the plan?"))
+    s.flush()
+    add_demo(s)
     audit(s, None, "seed", "database", None, note=f"Synthetic {NETWORK} loaded")
     s.commit()
     s.close()

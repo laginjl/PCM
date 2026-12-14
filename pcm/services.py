@@ -6,10 +6,10 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from . import scoring as sc
-from .models import Action, AuditEvent, ChangeRequest, Entry, Flag, Incident, Kpi, Unit, User
+from .models import AccessGrant, Action, AuditEvent, ChangeRequest, Entry, Flag, Incident, Kpi, Unit, User
 
 
 def now() -> datetime:
@@ -53,8 +53,136 @@ def ancestors(unit: Unit) -> list[Unit]:
     return out
 
 
+# Who sees what (founder rules, 14 Dec 2026):
+# - Group CEO: the whole chain. Grants chain-level people (senior leadership) access to any
+#   hospitals, and grants hospital directors access to other hospitals. Cannot grant anyone
+#   who works inside a hospital: that is the hospital director's call.
+# - Hospital director: the whole hospital, and sole authority over access inside it.
+# - HOD: their own department.
+# - Staff (KPI owners): no dashboards at all. They enter their KPIs, report incidents and
+#   answer questions put to them.
+# - Senior leadership and hospital managers (ops, finance...): only what was granted.
+DEFAULT_SCOPE_ROLES = {"ceo", "director", "hod", "quality", "reviewer", "auditor"}
+
+
+def _db_of(user: User) -> Session:
+    return object_session(user)
+
+
+def active_grants(db: Session, user: User, kind: str | None = None) -> list[AccessGrant]:
+    q = select(AccessGrant).where(AccessGrant.user_id == user.id, AccessGrant.revoked_at.is_(None))
+    if kind:
+        q = q.where(AccessGrant.kind == kind)
+    return db.scalars(q.order_by(AccessGrant.id)).all()
+
+
+def view_roots(user: User) -> list[Unit]:
+    """The top units a person may see, before restrictions."""
+    db = _db_of(user)
+    roots = [user.unit] if user.role in DEFAULT_SCOPE_ROLES else []
+    if db is not None:
+        roots += [g.unit for g in active_grants(db, user, "view")]
+    out, seen = [], set()
+    for r in roots:  # drop roots already covered by another root
+        if r.id in seen or any(a.id in {x.id for x in roots if x.id != r.id} for a in ancestors(r)[1:]):
+            continue
+        seen.add(r.id)
+        out.append(r)
+    return out
+
+
+def restricted_ids(user: User) -> set[int]:
+    db = _db_of(user)
+    return {g.unit_id for g in active_grants(db, user, "restrict")} if db is not None else set()
+
+
 def in_scope(user: User, unit: Unit) -> bool:
-    return any(a.id == user.unit_id for a in ancestors(unit))
+    """May this person see scores, graphs and records for ``unit``?"""
+    chain = {a.id for a in ancestors(unit)}
+    if chain & restricted_ids(user):
+        return False
+    return any(r.id in chain for r in view_roots(user))
+
+
+def sees_scores(user: User) -> bool:
+    return bool(view_roots(user))
+
+
+def can_report(user: User, unit: Unit) -> bool:
+    """Everyone may raise an incident where they work, and wherever they can see."""
+    return any(a.id == user.unit_id for a in ancestors(unit)) or in_scope(user, unit)
+
+
+def hospital_of(unit: Unit) -> Unit | None:
+    return next((a for a in ancestors(unit) if a.level == "hospital"), None)
+
+
+def directs(user: User, unit: Unit) -> bool:
+    """Is ``user`` the director of the hospital that ``unit`` belongs to?"""
+    h = hospital_of(unit)
+    return user.role == "director" and h is not None and user.unit_id == h.id
+
+
+def grant_refusal(granter: User, grantee: User, unit: Unit, kind: str = "view") -> str | None:
+    """Why ``granter`` may not give (or take away) this access; None when allowed."""
+    if grantee.id == granter.id:
+        return "Nobody changes their own access."
+    if kind not in ("view", "kpi_weights", "restrict"):
+        return "Unknown access type."
+    grantee_h = hospital_of(grantee.unit)
+    if granter.role == "ceo":
+        if grantee_h is not None and grantee.role != "director":
+            return (f"{grantee.name} works inside {grantee_h.name}. Access for hospital staff is decided by "
+                    f"that hospital's director.")
+        if kind == "kpi_weights":
+            return "Permission to change KPI weights is given by the hospital director."
+        if grantee.role == "director" and grantee_h is not None and hospital_of(unit) is not None \
+                and hospital_of(unit).id == grantee_h.id and kind == "view":
+            return "A director already sees their own hospital."
+        return None
+    if granter.role == "director":
+        h = granter.unit
+        if grantee_h is None or grantee_h.id != h.id:
+            return f"You can give access only to people who work in {h.name}."
+        if not any(a.id == h.id for a in ancestors(unit)):
+            return f"You can give access only inside {h.name}. Access to other hospitals is given by the group CEO."
+        if kind == "kpi_weights" and (unit.level != "department" or grantee.role != "hod"):
+            return "Weight-editing permission is for an HOD, on a department."
+        return None
+    return "Only the group CEO and hospital directors can give or remove access."
+
+
+def people_manageable_by(db: Session, granter: User) -> list[User]:
+    users = db.scalars(select(User).order_by(User.unit_id, User.id)).all()
+    if granter.role == "ceo":
+        return [u for u in users if u.id != granter.id and (hospital_of(u.unit) is None or u.role == "director")]
+    if granter.role == "director":
+        return [u for u in users if u.id != granter.id and (h := hospital_of(u.unit)) is not None
+                and h.id == granter.unit_id]
+    return []
+
+
+def can_edit_kpi_weights(user: User, unit: Unit) -> bool:
+    """Director: always, inside their hospital. HOD: only with the director's permission."""
+    if directs(user, unit):
+        return True
+    db = _db_of(user)
+    return user.role == "hod" and user.unit_id == unit.id and db is not None and any(
+        g.unit_id == unit.id for g in active_grants(db, user, "kpi_weights"))
+
+
+def can_set_unit_weight(user: User, unit: Unit) -> bool:
+    """Hospital weight in the chain and hospital pillar weights: the CEO only.
+    Department weight in the hospital and department pillar weights: that hospital's director only."""
+    if unit.level == "hospital":
+        return user.role == "ceo"
+    if unit.level == "department":
+        return directs(user, unit)
+    return False
+
+
+def can_view_entry(user: User, kpi: Kpi) -> bool:
+    return in_scope(user, kpi.unit) or (user.role == "owner" and kpi.owner_id == user.id)
 
 
 def can_enter(user: User, kpi: Kpi) -> bool:

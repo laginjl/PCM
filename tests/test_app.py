@@ -102,7 +102,7 @@ def test_change_needs_someone_else_to_approve(client):
                                       "new_value": "92", "reason": "Baseline month shows 95 unrealistic"},
                     follow_redirects=False)
     assert r.status_code == 303
-    c = q(select(ChangeRequest))[0]
+    c = q(select(ChangeRequest).where(ChangeRequest.kpi_id == kpi.id, ChangeRequest.kind == "kpi_target"))[0]
     assert client.post(f"/changes/{c.id}/approve").status_code == 403  # HOD cannot approve
     # weights that break the safety floor are refused at proposal time
     r = client.post("/changes", data={"unit_id": hod.unit_id, "kind": "pillar_weights", "reason": "try",

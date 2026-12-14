@@ -30,7 +30,7 @@ app = FastAPI(title="PrecisionGate (pilot MVP)")
 app.add_middleware(SessionMiddleware, secret_key=os.environ.get("PCM_SECRET", "dev-only-change-me"))
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 templates = Jinja2Templates(directory=HERE / "templates")
-templates.env.globals.update(PILLARS=sc.PILLARS, PILLAR_LABELS=sc.PILLAR_LABELS, ROLES=ROLES)
+templates.env.globals.update(PILLARS=sc.PILLARS, PILLAR_LABELS=sc.PILLAR_LABELS, ROLES=ROLES, sees_scores=sv.sees_scores)
 
 
 @app.middleware("http")
@@ -118,17 +118,29 @@ def logout(request: Request):
 def home(user: User = Depends(current_user)):
     if user.role == "owner":
         return RedirectResponse(f"/grid/{user.unit_id}", status_code=303)
+    if not sv.sees_scores(user):
+        return RedirectResponse("/inbox", status_code=303)
+    if user.role == "hod":
+        return RedirectResponse(f"/team/{user.unit_id}", status_code=303)
     return RedirectResponse("/command", status_code=303)
+
+
+def require_dashboards(user: User):
+    """Staff enter data and report incidents; they do not see scores or graphs."""
+    if not sv.sees_scores(user):
+        raise HTTPException(403, "Your access covers data entry, incident reporting and questions only.")
 
 
 @app.get("/command", response_class=HTMLResponse)
 def command(request: Request, user=Depends(current_user)):
     """The visual command view: chain -> hospital -> department -> KPI."""
+    require_dashboards(user)
     return render(request, "command.html", user)
 
 
 @app.get("/api/tree")
 def api_tree(period: str | None = None, user=Depends(current_user), db=Depends(get_db)):
+    require_dashboards(user)
     return pcm_api.tree(db, user, period)
 
 
@@ -194,7 +206,8 @@ def kpi_page(kpi_id: int, request: Request, user=Depends(current_user), db=Depen
 @app.get("/entry/{entry_id}", response_class=HTMLResponse)
 def entry_page(entry_id: int, request: Request, user=Depends(current_user), db=Depends(get_db)):
     e = db.get(Entry, entry_id) or _404()
-    require_scope(user, e.kpi.unit)
+    if not sv.can_view_entry(user, e.kpi):
+        raise HTTPException(403, "Outside your scope")
     return render(request, "entry.html", user, entry=e, history=sv.entry_history(db, e),
                   can_correct=sv.can_enter(user, e.kpi))
 
@@ -204,7 +217,8 @@ def entry_page(entry_id: int, request: Request, user=Depends(current_user), db=D
 @app.get("/grid/{unit_id}", response_class=HTMLResponse)
 def grid(unit_id: int, request: Request, user=Depends(current_user), db=Depends(get_db)):
     unit = db.get(Unit, unit_id) or _404()
-    require_scope(user, unit)
+    if not (sv.in_scope(user, unit) or user.unit_id == unit.id):
+        raise HTTPException(403, "Outside your scope")
     kpis = [k for k in db.scalars(select(Kpi).where(Kpi.unit_id == unit.id).order_by(Kpi.id)).all()
             if sv.can_enter(user, k)]
     period = sv.period_of(sv.now())
@@ -264,7 +278,8 @@ def correct_entry(entry_id: int, value: float = Form(...), reason_code: str = Fo
 def incident_form(request: Request, unit_id: int, entry_id: int | None = None, kpi_id: int | None = None,
                   user=Depends(current_user), db=Depends(get_db)):
     unit = db.get(Unit, unit_id) or _404()
-    require_scope(user, unit)
+    if not sv.can_report(user, unit):
+        raise HTTPException(403, "Outside your scope")
     return render(request, "incident_new.html", user, unit=unit, entry_id=entry_id, kpi_id=kpi_id,
                   now=sv.now().strftime("%Y-%m-%dT%H:%M"))
 
@@ -274,7 +289,8 @@ def create_incident(unit_id: int = Form(...), priority: str = Form(...), title: 
                     description: str = Form(""), occurred_at: str = Form(...), entry_id: str = Form(""),
                     kpi_id: str = Form(""), user=Depends(current_user), db=Depends(get_db)):
     unit = db.get(Unit, unit_id) or _404()
-    require_scope(user, unit)
+    if not sv.can_report(user, unit):
+        raise HTTPException(403, "Outside your scope")
     if priority not in ("P1", "P2", "P3", "P4"):
         raise HTTPException(400)
     inc = Incident(unit_id=unit.id, priority=priority, title=title, description=description, reported_by_id=user.id,
@@ -290,10 +306,11 @@ def create_incident(unit_id: int = Form(...), priority: str = Form(...), title: 
 @app.get("/incidents/{inc_id}", response_class=HTMLResponse)
 def incident_page(inc_id: int, request: Request, user=Depends(current_user), db=Depends(get_db)):
     inc = db.get(Incident, inc_id) or _404()
-    require_scope(user, inc.unit)
+    if not (sv.in_scope(user, inc.unit) or inc.reported_by_id == user.id):
+        raise HTTPException(403, "Outside your scope")
     ev = sc.CriticalEvent(inc.occurred_at, inc.contained_at, inc.reviewed_at)
     entries = [db.get(Entry, i) for i in inc.linked_entry_ids or []]
-    return render(request, "incident.html", user, inc=inc, status=ev.status(sv.now()) if inc.critical else None,
+    return render(request, "incident.html", user, inc=inc, sees=sv.in_scope(user, inc.unit), status=ev.status(sv.now()) if inc.critical else None,
                   containment_due=inc.occurred_at + sc.CONTAINMENT_DEADLINE,
                   review_due=inc.occurred_at + sc.REVIEW_DEADLINE, entries=[e for e in entries if e],
                   kpis=[db.get(Kpi, k) for k in inc.linked_kpi_ids or []])
@@ -321,28 +338,54 @@ def incident_step(inc_id: int, step: str, user=Depends(current_user), db=Depends
 # -------------------------------------------------------- flags and actions
 
 @app.post("/flags")
-def raise_flag(unit_id: int = Form(...), question: str = Form(...), kpi_id: str = Form(""),
+def raise_flag(request: Request, unit_id: int = Form(...), question: str = Form(...), kpi_id: str = Form(""),
+               to_user_id: str = Form(""), incident_id: str = Form(""), back: str = Form(""),
                user=Depends(current_user), db=Depends(get_db)):
+    """A question from someone who can see the unit, to a named person in it (default: the HOD)."""
     unit = db.get(Unit, unit_id) or _404()
     require_scope(user, unit)
+    if not question.strip():
+        raise HTTPException(400, "Write a question.")
+    to = db.get(User, int(to_user_id)) if to_user_id else None
+    if to is not None and not any(a.id == to.unit_id for a in sv.ancestors(unit)) and to.unit_id != unit.id \
+            and not sv.in_scope(to, unit):
+        raise HTTPException(400, f"{to.name} does not work in {unit.name}.")
+    if to is not None and to.id == user.id:
+        raise HTTPException(400, "You cannot ask yourself.")
     f = Flag(unit_id=unit.id, kpi_id=int(kpi_id) if kpi_id else None, raised_by_id=user.id, raised_at=sv.now(),
-             question=question)
+             question=question.strip(), to_user_id=to.id if to else None,
+             incident_id=int(incident_id) if incident_id else None)
     db.add(f)
     db.flush()
-    sv.audit(db, user, "flag.raise", "flag", f.id, question=question)
+    sv.audit(db, user, "flag.raise", "flag", f.id, question=question, to=to.name if to else "HOD")
     db.commit()
-    return RedirectResponse(f"/unit/{unit.id}#flags", status_code=303)
+    if request.headers.get("accept", "").startswith("application/json"):
+        return {"ok": True, "id": f.id}
+    return RedirectResponse(back if back.startswith("/") else f"/unit/{unit.id}#flags", status_code=303)
+
+
+def answerer_ok(user: User, f: Flag) -> bool:
+    if f.to_user_id is not None:
+        return f.to_user_id == user.id
+    return user.unit_id == f.unit_id and user.role == "hod"
 
 
 @app.post("/flags/{flag_id}/answer")
-def answer_flag(flag_id: int, answer: str = Form(...), user=Depends(current_user), db=Depends(get_db)):
+def answer_flag(request: Request, flag_id: int, answer: str = Form(...), back: str = Form(""),
+                user=Depends(current_user), db=Depends(get_db)):
     f = db.get(Flag, flag_id) or _404()
-    if user.unit_id != f.unit_id or user.role != "hod":
-        raise HTTPException(403, "The department's HOD answers flags.")
-    f.answer, f.answered_by_id, f.answered_at = answer, user.id, sv.now()
+    if not answerer_ok(user, f):
+        raise HTTPException(403, "Only the person asked can answer this question.")
+    if f.answer is not None:
+        raise HTTPException(409, "Already answered.")
+    if not answer.strip():
+        raise HTTPException(400, "Write an answer.")
+    f.answer, f.answered_by_id, f.answered_at = answer.strip(), user.id, sv.now()
     sv.audit(db, user, "flag.answer", "flag", f.id)
     db.commit()
-    return RedirectResponse(f"/unit/{f.unit_id}#flags", status_code=303)
+    if request.headers.get("accept", "").startswith("application/json"):
+        return {"ok": True}
+    return RedirectResponse(back if back.startswith("/") else "/inbox", status_code=303)
 
 
 @app.post("/actions")
@@ -378,14 +421,15 @@ def advance_action(action_id: int, user=Depends(current_user), db=Depends(get_db
 
 @app.get("/changes", response_class=HTMLResponse)
 def changes(request: Request, user=Depends(current_user), db=Depends(get_db)):
+    require_dashboards(user)
     rows = [c for c in db.scalars(select(ChangeRequest).order_by(ChangeRequest.proposed_at.desc())).all()
             if sv.in_scope(user, c.unit)]
-    return render(request, "changes.html", user, rows=rows)
+    return render(request, "changes.html", user, rows=rows, can_decide={c.id: sv.directs(user, c.unit) for c in rows})
 
 
 @app.post("/changes")
 def propose_change(unit_id: int = Form(...), kind: str = Form(...), kpi_id: str = Form(""), reason: str = Form(...),
-                   new_value: str = Form(""), user=Depends(current_user), db=Depends(get_db)):
+                   new_value: str = Form(""), back: str = Form(""), user=Depends(current_user), db=Depends(get_db)):
     unit = db.get(Unit, unit_id) or _404()
     require_scope(user, unit)
     if user.role not in ("hod", "quality"):
@@ -417,21 +461,25 @@ def propose_change(unit_id: int = Form(...), kind: str = Form(...), kpi_id: str 
         old, new = {"weights": unit.weights}, {"weights": weights}
     else:
         raise HTTPException(400, "Unknown change type")
+    if kpi is not None and kpi.unit_id != unit.id:
+        raise HTTPException(400, "That KPI belongs to another department.")
+    if kind == "kpi_weight" and new["weight"] <= 0:
+        raise HTTPException(400, "A weight must be above zero.")
     c = ChangeRequest(unit_id=unit.id, kind=kind, kpi_id=kpi.id if kpi else None, old_value=old, new_value=new,
                       reason=reason, proposed_by_id=user.id, proposed_at=sv.now())
     db.add(c)
     db.flush()
     sv.audit(db, user, "config.propose", "change_request", c.id, kind=kind, old=old, new=new, reason=reason)
     db.commit()
-    return RedirectResponse("/changes", status_code=303)
+    return RedirectResponse(back if back.startswith("/") else "/changes", status_code=303)
 
 
 @app.post("/changes/{cid}/{decision}")
 def decide_change(cid: int, decision: str, note: str = Form(""), user=Depends(current_user), db=Depends(get_db)):
     c = db.get(ChangeRequest, cid) or _404()
     require_scope(user, c.unit)
-    if user.role not in ("director", "ceo"):
-        raise HTTPException(403, "Only the director (or group CEO) approves configuration changes.")
+    if not sv.directs(user, c.unit):
+        raise HTTPException(403, "Only the director of this hospital approves changes inside it.")
     if c.proposed_by_id == user.id:
         raise HTTPException(403, "Nobody approves their own change.")
     if c.status != "pending" or decision not in ("approve", "refuse"):
@@ -491,6 +539,9 @@ def record_check(entry_id: int, matches: str = Form(...), note: str = Form(""), 
 
 @app.get("/brief", response_class=HTMLResponse)
 def brief(request: Request, user=Depends(current_user), db=Depends(get_db)):
+    require_dashboards(user)
+    if user.role in ("leader", "manager"):
+        return RedirectResponse("/command", status_code=303)  # their scope is only what was granted
     period = sv.period_of(sv.now())
     items = sv.morning_brief(db, user, period)
     score = sv.score_unit(db, user.unit, period)
@@ -537,3 +588,8 @@ def export_entries(unit_id: int, user=Depends(current_user), db=Depends(get_db))
                      e.entered_by.name, e.entered_at.isoformat(), "yes" if e.supersedes_id else "", e.correction_reason or ""))
     return _csv(rows, ["kpi", "name", "case_ref", "date", "value", "flag", "entered_by", "entered_at", "corrected",
                        "correction_reason"], f"{unit.name.lower()}-entries.csv")
+
+
+from . import governance  # noqa: E402  (routes for access, weights, team view, questions and the coordinator)
+
+app.include_router(governance.router)

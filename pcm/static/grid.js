@@ -10,10 +10,16 @@
     var cell = row.querySelector('.hint');
     var t = parseFloat(opt.dataset.target), f = parseFloat(opt.dataset.floor);
     var u = opt.dataset.unit || '';
-    cell.textContent = 'target ' + t + ' ' + u + ' · floor ' + f + ' ' + u;
     var v = parseFloat(val.value);
     var lowerBetter = t < f;
     var out = !isNaN(v) && (lowerBetter ? v >= f : v <= f);
+    if (form.dataset.staff) {
+      // Staff do not see targets or scores. If a value is beyond the safe limit we only prompt an incident report.
+      cell.textContent = out ? 'Outside the safe limit. If something went wrong, please also report an incident.' : (u ? 'in ' + u : '');
+      cell.classList.toggle('red', out);
+      return;
+    }
+    cell.textContent = 'target ' + t + ' ' + u + ' · floor ' + f + ' ' + u;
     val.classList.toggle('out', out);
     val.title = out ? 'At or beyond the floor: this will be flagged red' : '';
   }

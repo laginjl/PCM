@@ -1,13 +1,21 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>Configuration changes</h1>
-<p class="muted">Anyone in the HOD or quality role may propose; only a director or group CEO approves; nobody approves their own. Approved changes apply from now and are versioned.</p>
-<table><tr><th>When</th><th>Unit</th><th>Change</th><th>Old → new</th><th>Reason</th><th>Proposed by</th><th>Status</th><th></th></tr>
-{% for c in rows %}<tr><td>{{ c.proposed_at.strftime('%d %b %H:%M') }}</td><td>{{ c.unit.name }}</td><td>{{ c.kind }}{% if c.kpi %} · {{ c.kpi.code }}{% endif %}</td>
-<td>{{ c.old_value }} → {{ c.new_value }}</td><td>{{ c.reason }}</td><td>{{ c.proposed_by.name }}</td>
-<td>{{ c.status }}{% if c.decided_by %} by {{ c.decided_by.name }}{% endif %}</td>
-<td>{% if c.status == 'pending' and user.role in ('director','ceo') and c.proposed_by_id != user.id %}
-<form method="post" action="/changes/{{ c.id }}/approve" class="inline"><input name="note" placeholder="Note"><button>Approve</button></form>
-<form method="post" action="/changes/{{ c.id }}/refuse" class="inline"><button>Refuse</button></form>{% endif %}</td></tr>
-{% else %}<tr><td colspan="8" class="muted">No changes yet.</td></tr>{% endfor %}</table>
+<h1>Requests</h1>
+<p class="muted">HODs and quality heads ask; only the director of that hospital approves; nobody approves their own. Approved changes apply at once and are versioned.</p>
+{% for c in rows %}
+<div class="panel" id="c{{ c.id }}" style="margin:.7rem 0">
+  <div class="g-fine">{{ c.proposed_at.strftime('%d %b %H:%M') }} · {{ c.unit.name }}{% if c.unit.parent %}, {{ c.unit.parent.name }}{% endif %}</div>
+  <p style="margin:.3rem 0"><b>{{ c.proposed_by.name.split(' (')[0] }}</b> asks to change
+    {% if c.kpi %}<a href="/kpi/{{ c.kpi_id }}">{{ c.kpi.name }}</a> {{ c.kind.split('_')[1] }}{% else %}{{ c.kind.replace('_',' ') }}{% endif %}:
+    {% for k, v in c.old_value.items() %}<b>{{ v }}</b> → <b>{{ c.new_value[k] }}</b>{% endfor %}</p>
+  <p style="margin:.2rem 0">Reason: “{{ c.reason }}”</p>
+  {% if c.status == 'pending' %}
+    {% if can_decide[c.id] and c.proposed_by_id != user.id %}
+    <div class="ai-box" data-ai-src="/api/coordinator/change/{{ c.id }}"><button class="g-btn ai" data-ai-run>✦ Points to weigh before deciding</button></div>
+    <div class="g-row"><form method="post" action="/changes/{{ c.id }}/approve" class="g-row"><input name="note" placeholder="Note (optional)"><button class="g-btn">Approve</button></form>
+    <form method="post" action="/changes/{{ c.id }}/refuse"><button class="g-btn ghost">Refuse</button></form></div>
+    {% else %}<p class="g-fine">⏳ Waiting for the hospital director.</p>{% endif %}
+  {% else %}<p class="g-fine">{{ c.status|capitalize }}{% if c.decided_by %} by {{ c.decided_by.name }} · {{ c.decided_at.strftime('%d %b %H:%M') }}{% endif %}{% if c.decision_note %} · “{{ c.decision_note }}”{% endif %}</p>{% endif %}
+</div>
+{% else %}<p class="muted">No requests yet.</p>{% endfor %}
 {% endblock %}
