@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Questions · PrecisionGate{% endblock %}
+{% block content %}
+<h1>Questions</h1>
+<h2>Waiting for your answer</h2>
+{% for f in to_me %}
+<div class="panel" style="margin:.6rem 0;border-left:5px solid {{ '#D69A32' if f.raised_by.role in ('ceo','leader','director') else '#438BE8' }}">
+  <div class="g-fine">{{ f.raised_at.strftime('%d %b %H:%M') }} · {{ f.unit.name }}{% if f.kpi %} · {{ f.kpi.name }}{% endif %}{% if f.incident_id %} · <a href="/incidents/{{ f.incident_id }}">incident #{{ f.incident_id }}</a>{% endif %}</div>
+  <p><b>{{ f.raised_by.name }}</b> <span class="g-role">{{ ROLES[f.raised_by.role] }}</span></p>
+  <blockquote style="margin:.3rem 0 .6rem;font-size:1.02rem">{{ f.question }}</blockquote>
+  <form method="post" action="/flags/{{ f.id }}/answer" class="g-row"><input type="hidden" name="back" value="/inbox"><input name="answer" required placeholder="Your answer" style="flex:1;min-width:240px"><button class="g-btn">Answer</button></form>
+</div>
+{% else %}<p class="muted">Nothing waiting. 👍</p>{% endfor %}
+
+<h2>Questions you asked</h2>
+<table><tr><th>When</th><th>To</th><th>Question</th><th>Answer</th></tr>
+{% for f in asked %}<tr><td>{{ f.raised_at.strftime('%d %b %H:%M') }}</td><td>{{ (f.to_user.name if f.to_user else 'HOD, ' ~ f.unit.name) }}</td><td>{{ f.question }}</td>
+<td>{% if f.answer %}{{ f.answer }} <span class="g-fine">· {{ f.answered_by.name.split(' (')[0] }}, {{ f.answered_at.strftime('%d %b %H:%M') }}</span>{% else %}<span class="muted">Waiting{% if f.seen_at %} · seen {{ f.seen_at.strftime('%d %b %H:%M') }}{% endif %}</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">None yet.</td></tr>{% endfor %}</table>
+{% if answered %}<h2>Recently answered by you</h2>
+<table>{% for f in answered %}<tr><td>{{ f.answered_at.strftime('%d %b') }}</td><td>{{ f.raised_by.name }}: {{ f.question }}</td><td>{{ f.answer }}</td></tr>{% endfor %}</table>{% endif %}
+{% endblock %}

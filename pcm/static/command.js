@@ -70,6 +70,7 @@
     host.innerHTML = '<div class="cv-loading">Loading scores…</div>';
     const url = host.dataset.feed + (period && !STATIC ? (host.dataset.feed.includes('?') ? '&' : '?') + 'period=' + encodeURIComponent(period) : '');
     fetch(url, { credentials: 'same-origin' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(j => {
+      if (j.empty) { host.innerHTML = '<div class="cv-loading">You have no dashboard access yet. Your hospital director or the group CEO can give it.</div>'; return; }
       D = j; byId = {}; parentOf = {}; shown = null; index(D.root, null); rootId = D.root.id;
       route();
     }).catch(() => { host.innerHTML = '<div class="cv-loading">Scores could not load. Please reload the page.</div>'; });
@@ -144,7 +145,7 @@
     return `<section class="cv-card cv-hero" aria-label="Overall score">
       <div class="cv-hero-main">
         <p class="cv-eyebrow">${EYEBROW[n.level] || ''}</p>
-        <h1>${esc(n.name)}</h1><p class="cv-sub">${esc(sub)}</p>
+        <h1>${esc(n.name)}</h1><p class="cv-sub">${esc(sub)}</p>${n.access_note ? `<p class="cv-sub" style="font-weight:600">🔒 ${esc(n.access_note)}</p>` : ''}
         <div class="cv-score"><div class="cv-num" id="cv-num">${g == null ? '–' : '0'}<small>/100</small></div>
           <div style="display:flex;flex-direction:column;gap:.4rem;align-items:flex-start;padding-bottom:.35rem">${tierPill(n.tier)}${delta(n.trend) == null ? '' : `<span class="cv-delta">${chg(delta(n.trend), ' vs ' + prevLabel())}</span>`}</div></div>
         ${g == null ? '<p class="cv-note">Not enough data this month to grade.</p>' : `

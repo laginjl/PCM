@@ -48,14 +48,12 @@
 <td>{% if i.critical %}{% if i.contained_at and i.reviewed_at %}closed{% elif i.contained_at %}contained, review pending{% else %}awaiting containment{% endif %}{% endif %}</td></tr>
 {% else %}<tr><td colspan="4" class="muted">None recorded.</td></tr>{% endfor %}</table>
 
-<h2 id="flags">Flags</h2>
-{% for f in flags %}<div class="flag"><b>{{ f.raised_by.name }}</b> asked {{ f.raised_at.strftime('%d %b') }}: {{ f.question }}
+<h2 id="flags">Questions</h2>
+{% for f in flags %}<div class="flag"><b>{{ f.raised_by.name }}</b> asked {{ (f.to_user.name ~ ' ') if f.to_user }}{{ f.raised_at.strftime('%d %b') }}: {{ f.question }}
 {% if f.answer %}<div class="answer"><b>{{ f.answered_by.name }}</b>: {{ f.answer }}</div>
-{% elif user.role == 'hod' and user.unit_id == unit.id %}<form method="post" action="/flags/{{ f.id }}/answer"><input name="answer" required placeholder="Answer"><button>Answer</button></form>
-{% else %}<div class="muted">Awaiting HOD answer</div>{% endif %}</div>{% else %}<p class="muted">No flags.</p>{% endfor %}
-{% if user.role in ('director','ceo','quality') %}
-<form method="post" action="/flags"><input type="hidden" name="unit_id" value="{{ unit.id }}"><input name="question" required placeholder="Ask this department a question" size="60"><button>Raise flag</button></form>
-{% endif %}
+{% elif (f.to_user_id == user.id) or (not f.to_user_id and user.role == 'hod' and user.unit_id == unit.id) %}<form method="post" action="/flags/{{ f.id }}/answer"><input type="hidden" name="back" value="/unit/{{ unit.id }}#flags"><input name="answer" required placeholder="Answer"><button>Answer</button></form>
+{% else %}<div class="muted">Waiting for answer</div>{% endif %}</div>{% else %}<p class="muted">No questions.</p>{% endfor %}
+<button class="g-btn sm" data-ask data-unit="{{ unit.id }}">Ask a question</button>
 
 <h2 id="actions">Corrective actions (CARE)</h2>
 <table><tr><th>Action</th><th>Owner</th><th>Due</th><th>Stage</th><th></th></tr>

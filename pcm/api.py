@@ -140,20 +140,68 @@ def _attention(db: Session, root: sc.UnitScore, units: dict[int, Unit], trend: d
     return breaches + rest[:4]
 
 
+def _scope_root(db: Session, user: User) -> tuple[Unit | None, set[int], set[int]]:
+    """The unit to score from, the ids the person may see in full, and the ids blocked for them."""
+    roots = sv.view_roots(user)
+    blocked = sv.restricted_ids(user)
+    if not roots:
+        return None, set(), blocked
+    if len(roots) == 1:
+        top = roots[0]
+    else:  # lowest common ancestor of all roots
+        chains = [[a.id for a in reversed(sv.ancestors(r))] for r in roots]
+        lca = None
+        for ids in zip(*chains):
+            if len(set(ids)) != 1:
+                break
+            lca = ids[0]
+        top = db.get(Unit, lca)
+    return top, {r.id for r in roots}, blocked
+
+
+def _prune(s: sc.UnitScore, units: dict[int, Unit], full: set[int], blocked: set[int], covered: bool) -> sc.UnitScore | None:
+    """Keep only what the person may see; partial parents are re-scored from what is left."""
+    if s.unit_id in blocked:
+        return None
+    covered = covered or s.unit_id in full
+    blocked_below = any(b != s.unit_id and s.unit_id in {a.id for a in sv.ancestors(units[b])} for b in blocked)
+    if covered and not blocked_below:
+        return s
+    if not s.children:
+        return s if covered else None
+    kids = [k for k in (_prune(c, units, full, blocked, covered) for c in s.children) if k is not None]
+    if not kids:
+        return None
+    u = units[s.unit_id]
+    out = sc.roll_up(s.unit_id, s.name, kids, u.weights or {}, {c.unit_id: (units[c.unit_id].lambdas or {}) for c in kids})
+    out.partial = True  # type: ignore[attr-defined]
+    return out
+
+
 def tree(db: Session, user: User, period: str | None = None, at: datetime | None = None) -> dict:
     at = at or sv.now()
     period = period or sv.period_of(at)
-    key = (user.unit_id, period, _version)
+    key = (user.id, period, _version)
     with _lock:
         if key in _cache:
             return _cache[key]
-    root_unit = user.unit
+    root_unit, full, blocked = _scope_root(db, user)
+    if root_unit is None:
+        return {"empty": True, "user": {"name": user.name, "role": user.role}}
+    units = {u.id: u for u in db.scalars(select(Unit)).all()}
     periods = list(reversed(sv.previous_periods(period, TREND_MONTHS)))
-    scores = [sv.score_unit(db, root_unit, p, at) for p in periods]
+    scores = []
+    for p in periods:
+        sc_ = sv.score_unit(db, root_unit, p, at)
+        if root_unit.id not in full or blocked:
+            sc_ = _prune(sc_, units, full, blocked, False)
+        scores.append(sc_)
+    if scores[-1] is None:
+        return {"empty": True, "user": {"name": user.name, "role": user.role}}
     trend: dict = {}
     for i, s in enumerate(scores):
-        _collect_trend(s, trend, i, len(periods))
-    units = {u.id: u for u in db.scalars(select(Unit)).all()}
+        if s is not None:
+            _collect_trend(s, trend, i, len(periods))
     kpis = {k.id: k for k in db.scalars(select(Kpi)).all()}
     root = scores[-1]
     data = {
@@ -165,6 +213,10 @@ def tree(db: Session, user: User, period: str | None = None, at: datetime | None
         "attention": _attention(db, root, units, trend, at),
         "root": _node(root, units, kpis, trend),
     }
+    if getattr(root, "partial", False):
+        data["root"]["partial"] = True
+        data["root"]["access_note"] = (f"Showing only what you have access to: "
+                                       f"{len(root.children)} of {len(units[root.unit_id].children)}.")
     with _lock:
         _cache[key] = data
     return data

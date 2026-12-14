@@ -2,6 +2,7 @@
 {% block content %}
 <p class="crumbs"><a href="/unit/{{ kpi.unit_id }}">{{ kpi.unit.name }}</a> › {{ kpi.code }}</p>
 <h1>{{ kpi.name }}</h1>
+<div class="ai-box" data-ai-src="/api/coordinator/kpi/{{ kpi.id }}"><button class="g-btn ai" data-ai-run>✦ What changed, and who should I ask?</button> <span class="g-fine">The coordinator reads this KPI's entries, corrections and incidents.</span></div>
 <table class="spec">
 <tr><th>Pillar / standard</th><td>{{ PILLAR_LABELS[kpi.pillar] }} / {{ kpi.standard }}</td></tr>
 <tr><th>Definition</th><td>{{ kpi.definition }}</td></tr>
@@ -34,7 +35,6 @@
 {% endif %}
 <h2>Change history</h2>
 {% for c in changes %}<p>{{ c.proposed_at.strftime('%d %b %Y') }} · {{ c.kind }} {{ c.old_value }} → {{ c.new_value }} · {{ c.status }} · proposed by {{ c.proposed_by.name }}{% if c.decided_by %}, decided by {{ c.decided_by.name }}{% endif %} · “{{ c.reason }}”</p>{% else %}<p class="muted">No changes.</p>{% endfor %}
-{% if user.role in ('director','ceo','quality') %}
-<form method="post" action="/flags"><input type="hidden" name="unit_id" value="{{ kpi.unit_id }}"><input type="hidden" name="kpi_id" value="{{ kpi.id }}"><input name="question" required placeholder="Ask the department about this KPI" size="60"><button>Raise flag</button></form>
-{% endif %}
+<h2>Questions</h2>
+<button class="g-btn" data-ask data-unit="{{ kpi.unit_id }}" data-kpi="{{ kpi.id }}">Ask about this KPI</button>
 {% endblock %}

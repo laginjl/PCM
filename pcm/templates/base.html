@@ -7,26 +7,39 @@
 <link rel="apple-touch-icon" href="/static/brand/app-icon.svg">
 <title>{% block title %}PrecisionGate{% endblock %}</title>
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/gov.css">
 {% block head %}{% endblock %}
 </head>
-<body>
+<body{% if user %} data-user="{{ user.id }}"{% endif %}>
 <header class="top">
   <a class="brand" href="/"><img src="/static/brand/symbol-white.svg" alt="" width="26" height="26"><span>Precision<b>Gate</b></span> <span class="tag">pilot MVP</span></a>
   {% if user %}
   <nav>
-    {% if user.role != 'owner' %}<a href="/command">Command view</a>{% endif %}
-    <a href="/brief">Morning brief</a>
-    <a href="/unit/{{ user.unit_id }}">My scope</a>
-    {% if user.role in ('owner','reviewer','hod') %}<a href="/grid/{{ user.unit_id }}">Entry grid</a>{% endif %}
-    <a href="/changes">Changes</a>
-    {% if user.role in ('director','ceo','quality','auditor') %}<a href="/audit">Audit log</a>{% endif %}
+    {% set r = user.role %}
+    {% if r == 'owner' %}
+    <a href="/grid/{{ user.unit_id }}">My entries</a>
+    <a href="/incidents/new?unit_id={{ user.unit_id }}">Report incident</a>
+    {% else %}
+    {% if r == 'hod' %}<a href="/team/{{ user.unit_id }}">My department</a>{% endif %}
+    {% if sees_scores(user) %}<a href="/command">Command view</a>{% endif %}
+    {% if r in ('ceo','director','quality') %}<a href="/brief">Morning brief</a>{% endif %}
+    {% if r in ('reviewer','hod') %}<a href="/grid/{{ user.unit_id }}">Entry grid</a>{% endif %}
+    {% if r in ('ceo','director','hod') %}<a href="/weights/{{ user.unit_id }}">Weights</a>{% endif %}
+    {% if r in ('ceo','director') %}<a href="/access">Access</a>{% endif %}
+    {% if sees_scores(user) %}<a href="/changes">Requests</a>{% endif %}
+    {% if r in ('director','ceo','quality','auditor') %}<a href="/audit">Audit log</a>{% endif %}
+    {% if r not in ('ceo','leader') %}<a href="/incidents/new?unit_id={{ user.unit_id }}">Report incident</a>{% endif %}
+    {% endif %}
+    <a href="/inbox">Questions<span class="inbox-badge" data-inbox-count hidden></span></a>
+    <a href="#" class="ai-btn" data-coordinator>✦ Coordinator</a>
   </nav>
-  <div class="who">{{ user.name }} · {{ ROLES[user.role] }} · <a href="/logout">switch user</a></div>
+  <div class="who">{{ user.name }} · {{ user.title or ROLES[user.role] }} · <a href="/logout">switch user</a></div>
   {% endif %}
 </header>
 <main>
 {% block content %}{% endblock %}
 </main>
 <footer>Demo build with synthetic data. Scoring follows the PCM v2.0 proposal; defaults await founder ratification (docs/DECISIONS.md).</footer>
+<script src="/static/gov.js"></script>
 </body>
 </html>

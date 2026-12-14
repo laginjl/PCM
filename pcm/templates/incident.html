@@ -18,4 +18,5 @@
 {% if not inc.contained_at %}<form method="post" action="/incidents/{{ inc.id }}/contain"><button>Record containment</button></form>
 {% elif not inc.reviewed_at %}<form method="post" action="/incidents/{{ inc.id }}/review"><button>Record root-cause review and action plan approved</button></form>{% endif %}
 {% endif %}
+{% if sees %}<p><button class="g-btn sm" data-ask data-unit="{{ inc.unit_id }}" data-incident="{{ inc.id }}">Ask about this incident</button></p>{% endif %}
 {% endblock %}

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}The coordinator · PrecisionGate{% endblock %}
+{% block content %}
+<h1>✦ The coordinator</h1>
+<p>The coordinator reads everything <b>you</b> have access to and tells you what needs you, drafts questions, chases missing entries, explains why a KPI moved and lists the points to weigh before you approve a request. It can be powered by MedGemma running on the hospital's own server.</p>
+<div class="rule-box">
+<p><b>Right now:</b> {% if st.simulated %}<span class="g-chip sim">Simulated</span> No AI model is connected. You see the same facts the AI would use, worded by fixed templates.{% else %}<span class="g-chip live">{{ st.model }}</span> running on your own server.{% endif %}</p>
+<p><b>It never:</b></p><ul>{% for n in st.never %}<li>{{ n }}</li>{% endfor %}</ul>
+<p><b>How it stays safe:</b> every number comes from the scoring engine, not the AI. The AI only words it. If the AI adds a number that is not in the facts, or claims to have done something it cannot do, its text is thrown away and the plain version is shown. Every suggestion is logged with the model that wrote it, and you mark it used or not helpful.</p>
+</div>
+{% endblock %}

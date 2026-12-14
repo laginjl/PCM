@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "macros.html" import gate_badge %}
+{% block title %}{{ unit.name }} · Department view{% endblock %}
+{% block content %}
+<p class="crumbs">{% for b in breadcrumbs %}{% if b.level != 'department' %}<a href="/unit/{{ b.id }}">{{ b.name }}</a> › {% endif %}{% endfor %}Department view</p>
+<div class="t-head">
+  <div><h1 style="margin-bottom:.2rem">{{ unit.name }}</h1>
+  <div class="t-score">{% if score.grade is not none %}<span class="big">{{ '%.0f'|format(score.grade) }}</span><span class="muted">grade this month · range {{ '%.0f'|format(score.band[0]) }}–{{ '%.0f'|format(score.band[1]) }}</span>{% else %}<span class="muted">No grade yet</span>{% endif %} {{ gate_badge(score.gate) }}</div></div>
+  <div class="g-row"><a class="g-btn ghost" href="/weights/{{ unit.id }}">Weights{% if not direct %} & requests{% endif %}</a><a class="g-btn ghost" href="/unit/{{ unit.id }}">Full detail</a><button class="g-btn ai" data-coordinator>✦ What needs me</button></div>
+</div>
+
+<div class="t-grid" style="margin-top:1rem">
+<section class="panel">
+  <h2>KPIs: importance and performance</h2>
+  <div class="kpi-row state" style="font-weight:600"><span>KPI</span><span>Importance</span><span>Floor ··· target</span><span style="text-align:right">This month</span></div>
+  {% for r in rows %}{% set v = r.v %}{% set k = v.kpi %}
+  <div class="kpi-row">
+    <span><a href="/kpi/{{ k.id }}">{{ k.name }}</a><br><span class="state">{{ PILLAR_LABELS[k.pillar] }} · weight {{ k.weight }}{% if v.below_floor and not v.has_incident %} · <span class="tag-late">floor, no report</span>{% endif %}</span></span>
+    <span class="imp"><i style="width:{{ (r.share*160)|round }}px;max-width:60px"></i>{{ '%.0f'|format(r.share*100) }}%</span>
+    <span>{% if v.result.x is not none %}<div class="bullet" title="0 = floor, end = target"><div class="v {{ 'bad' if v.result.x < 0.34 }}" style="width:{{ [[v.result.x,0.02]|max,1]|min * 100 }}%"></div></div>
+          {% else %}<span class="state">{{ v.result.state.replace('_',' ') }} ({{ v.result.volume }} entries)</span>{% endif %}</span>
+    <span class="kpi-val">{{ v.result.value|fmt(k.unit_label) }}<br><span class="state">target {{ k.target|round(1) }}</span></span>
+  </div>
+  {% endfor %}
+  <p class="g-fine">Importance is each KPI's share of the department grade (pillar weight × KPI weight). The bar runs from the floor (left) to the target (right).</p>
+</section>
+
+<section class="panel">
+  <h2>Team: who is doing what this month</h2>
+  {% for t in team %}
+  <div class="person">
+    <div><div class="nm">{{ t.u.name.split(' (')[0] }}</div><div class="g-fine">{{ t.u.title or ROLES[t.u.role] }}</div></div>
+    <div class="ring" style="--p:{{ ((t.on_time or 0)*100)|round }}" title="Entries made on time"><span>{{ '%.0f'|format((t.on_time or 0)*100) }}%</span></div>
+    <div class="meter"><span><b>{{ t.n }}</b> entries</span><span><b>{{ '%.0f'|format((t.in_target or 0)*100) }}%</b> within target</span>{% if t.at_floor %}<span class="red"><b>{{ t.at_floor }}</b> at floor</span>{% endif %}{% if t.corrections %}<span><b>{{ t.corrections }}</b> corrected</span>{% endif %}
+      {% if t.overdue %}<span class="tag-late">behind: {{ t.overdue|map(attribute='code')|join(', ') }}</span>{% endif %}</div>
+    <div class="ks">Owns: {{ t.owned|map(attribute='name')|join(', ') or '—' }}
+      {% if t.u.id != user.id %} · <a href="#" data-ask data-unit="{{ unit.id }}" data-to="{{ t.u.id }}">Ask</a>{% endif %}</div>
+  </div>
+  {% else %}<p class="muted">No entries yet.</p>{% endfor %}
+  <p class="g-fine">The ring shows entries made on time. "Within target" counts each entry against its KPI's target.</p>
+</section>
+</div>
+
+<div class="t-grid" style="margin-top:1.2rem">
+<section class="panel"><h2>Questions</h2>
+{% for f in flags %}<div style="margin:.4rem 0"><b>{{ f.raised_by.name.split(' (')[0] }}</b> → {{ (f.to_user.name.split(' (')[0]) if f.to_user else 'HOD' }}: {{ f.question }}
+<div class="g-fine">{% if f.answer %}Answered: {{ f.answer }}{% else %}Waiting for answer{% endif %}</div></div>
+{% else %}<p class="muted">No questions.</p>{% endfor %}
+<button class="g-btn sm ghost" data-ask data-unit="{{ unit.id }}">Ask a question</button></section>
+<section class="panel"><h2>Recent incidents</h2>
+{% for i in incidents %}<p style="margin:.3rem 0"><a href="/incidents/{{ i.id }}">{{ i.priority }} · {{ i.title }}</a> <span class="g-fine">{{ i.occurred_at.strftime('%d %b') }}</span></p>
+{% else %}<p class="muted">None.</p>{% endfor %}
+<a class="g-btn sm ghost" href="/incidents/new?unit_id={{ unit.id }}">Report an incident</a></section>
+</div>
+{% endblock %}

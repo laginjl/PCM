@@ -9,6 +9,7 @@ from __future__ import annotations
 import random
 from datetime import date, datetime, timedelta
 
+from .seed_governance import add_demo
 from . import db as dbm
 from sqlalchemy import insert
 
@@ -212,6 +213,8 @@ def seed(reset: bool = True, hospitals: int = 3) -> None:
             if kind == "closed":
                 inc.reviewed_at, inc.reviewed_by_id = occurred + timedelta(days=erng.randint(3, 6)), hod.id
             s.add(inc)
+    s.flush()
+    add_demo(s)
     audit(s, None, "seed", "database", None, note="Synthetic demo data loaded")
     s.commit()
     s.close()

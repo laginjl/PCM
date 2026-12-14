@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Weights · {{ unit.name }}{% endblock %}
+{% block content %}
+<p class="crumbs">{% for b in breadcrumbs %}<a href="/weights/{{ b.id }}">{{ b.name }}</a>{% if not loop.last %} › {% endif %}{% endfor %}</p>
+<h1>Weights · {{ unit.name }}</h1>
+<p class="muted">Weights say what matters most. The scoring formula itself is fixed and cannot be changed in the app.</p>
+
+{% if unit.level != 'department' %}
+<h2>{{ 'Hospitals in the group' if unit.level == 'group' else 'Departments in this hospital' }}</h2>
+<p class="g-fine">{% if unit.level == 'group' %}Each hospital's weight in the group score is set by the group CEO only. Directors cannot change it.{% else %}Each department's weight in the hospital score is set by this hospital's director only.{% endif %} 100 = standard.</p>
+{% set mx = 200 %}
+{% for c in children %}{% set lv = c.lambdas.values()|list %}{% set w = ((lv|sum / lv|length) if lv else 1.0) * 100 %}
+<div class="w-row">
+  <div><b>{{ c.name }}</b>{% if c.city %}<div class="g-fine">{{ c.city }}</div>{% endif %}</div>
+  <div class="w-bar" title="{{ '%.0f'|format(w) }}"><i style="width:{{ [w / mx * 100, 100]|min }}%"></i></div>
+  {% if child_editable[c.id] %}
+  <form method="post" action="/weights/{{ c.id }}/importance"><input type="number" name="weight" min="1" max="300" step="5" value="{{ '%.0f'|format(w) }}" aria-label="Weight of {{ c.name }}"><button class="g-btn sm">Save</button></form>
+  {% else %}<span class="lock">🔒 {{ '%.0f'|format(w) }} · set by {{ 'the group CEO' if c.level == 'hospital' else 'the director' }}</span>{% endif %}
+</div>
+{% endfor %}
+{% endif %}
+
+<h2>Pillar weights for {{ unit.name }}</h2>
+{% set tw = unit.weights or {} %}
+{% if own_weight_editable %}
+<form class="pill-form" method="post" action="/weights/{{ unit.id }}/pillars">
+  {% for p in PILLARS %}<label>{{ PILLAR_LABELS[p] }}<input type="number" name="{{ p }}" min="0" max="100" step="1" value="{{ '%.0f'|format((tw.get(p, 0))*100) }}"></label>{% endfor %}
+  <label>Reason<input name="reason" placeholder="Why the change"></label>
+  <div style="align-self:end"><button class="g-btn">Save pillar weights</button></div>
+</form>
+<p class="g-fine">Numbers are scaled to add up to 100%. In critical care the safety weight cannot go below 30%, elsewhere 20%.</p>
+{% else %}
+{% for p in PILLARS %}<div class="w-row"><div>{{ PILLAR_LABELS[p] }}</div><div class="w-bar"><i style="width:{{ (tw.get(p,0))*100 }}%"></i></div><span class="lock">{{ '%.0f'|format((tw.get(p,0))*100) }}%</span></div>{% endfor %}
+<p class="g-fine">🔒 Set by {{ who_sets }}.</p>
+{% endif %}
+
+{% if unit.level == 'department' %}
+<h2>KPI weights</h2>
+{% if direct %}<p class="ok">You can change KPI weights here directly. Each change is recorded.</p>
+{% elif can_request %}<p class="warn">Changes you make here are sent to the hospital director as a request. The weight changes automatically once the director approves.</p>
+{% else %}<p class="g-fine">🔒 KPI weights are set by the HOD with the director's approval.</p>{% endif %}
+{% for k in kpis %}
+<div class="w-row" id="k{{ k.id }}">
+  <div><b>{{ k.name }}</b><div class="g-fine">{{ k.code }} · {{ PILLAR_LABELS[k.pillar] }}</div></div>
+  <div class="w-bar"><i style="width:{{ [k.weight / 3 * 100, 100]|min }}%"></i></div>
+  {% if direct %}
+  <form method="post" action="/weights/kpi/{{ k.id }}"><input type="number" name="weight" min="0.1" max="10" step="0.1" value="{{ k.weight }}"><input type="hidden" name="reason" value="Direct edit"><button class="g-btn sm">Save</button></form>
+  {% elif can_request %}
+    {% if pending.get(k.id) %}<span class="lock">⏳ Asked for {{ pending[k.id].new_value.weight }} · waiting for director</span>
+    {% else %}
+    <form method="post" action="/changes"><input type="hidden" name="unit_id" value="{{ unit.id }}"><input type="hidden" name="kind" value="kpi_weight"><input type="hidden" name="kpi_id" value="{{ k.id }}"><input type="hidden" name="back" value="/weights/{{ unit.id }}">
+      <input type="number" name="new_value" min="0.1" max="10" step="0.1" value="{{ k.weight }}" aria-label="New weight"><input name="reason" required placeholder="Reason" size="14"><button class="g-btn sm">Request</button></form>
+    {% endif %}
+  {% else %}<span class="lock">{{ k.weight }}</span>{% endif %}
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

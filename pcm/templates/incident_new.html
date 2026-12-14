@@ -10,8 +10,9 @@
 <option value="P2">P2 High (harm needing extra treatment)</option>
 <option value="P3" selected>P3 Moderate</option>
 <option value="P4">P4 Low or near miss</option></select></label>
-<label>What happened <input name="title" required size="70"></label>
+<label>What happened <input name="title" id="title" required size="70"></label>
 <label>Details (no patient names) <textarea name="description" rows="4" cols="70"></textarea></label>
+<div class="ai-box"><button class="g-btn ai" data-triage>✦ Suggest priority</button> <span class="g-fine">Fill in what happened first. You choose the final priority.</span><div data-triage-out></div></div>
 <label>When <input type="datetime-local" name="occurred_at" value="{{ now }}" required></label>
 {% if entry_id %}<p class="muted">Will be linked to entry #{{ entry_id }}. Linking explains the KPI value; it does not change it.</p>{% endif %}
 <button>Submit report</button>

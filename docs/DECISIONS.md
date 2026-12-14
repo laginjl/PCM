@@ -42,3 +42,18 @@ These are engineering choices the pilot should calibrate. None is doctrine.
 | 49 departments; all 32 NABH 6th-edition organisational KPIs and 18 speciality KPIs mapped to departments, plus guideline (Core) and hospital-set KPIs | Chosen |
 | NABH KPI list taken from secondary summaries; verify wording and formulas against the official NABH 6th-edition guidebook before a pilot | Open |
 | All targets and floors are illustrative; each hospital's HOD and quality head propose, director approves | Open (set in pilot) |
+
+## Access and AI coordinator (14 Dec 2026)
+
+Founder's rules are implemented as stated. These readings were Claude's, and the founder can change them:
+
+| Item | Reading used | Status |
+|---|---|---|
+| "The weightage the CEO gives a hospital (70, 80…)" | The hospital's weight in the group score (λ, 100 = standard), plus the hospital's own pillar weights. CEO only. | Assumption, confirm |
+| Department weight in the hospital, department pillar weights | Director only | Chosen |
+| Who approves HOD requests | Only that hospital's director, not the CEO and not a director with cross-hospital view access | Chosen (founder: "can't be changed by anyone else") |
+| Quality head default access | Own hospital (or group, for group quality) | Assumption |
+| Staff entry screen | Targets and scores hidden; a value beyond the safety floor shows only "Outside the safe limit, please also report an incident" | Chosen for safety, confirm |
+| "Block" | A director or the CEO can block a person from a unit; a block overrides role and grants | Chosen |
+| Pop-up questions | Polled every 30 s; questions from CEO, senior leadership or a director are marked "from leadership" | Chosen |
+| Coordinator model | Simulated by default; MedGemma 2 E4B on the hospital's own server recommended | Open: hardware cost and legal check of Google's Health AI Developer Foundations terms |

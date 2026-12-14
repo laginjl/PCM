@@ -22,6 +22,23 @@ The pure engine is in `pcm/scoring.py`, and `tests/test_scoring.py` reproduces t
 
 The first screen for the group CEO, hospital directors and HODs. It shows one big score for your scope, the safety gate, the five pillars, and a short "needs attention today" list. Below that are all your hospitals at once, as a dot strip and colour-coded tiles, with search, region filters and sort options. Click a hospital, then a department, then a KPI to drill down. Each level animates in. It is built to stay fast for chains of 150 or more hospitals. See [docs/DESIGN.md](docs/DESIGN.md) for the research behind it.
 
+## Who sees what (founder rules, 14 Dec 2026)
+
+| Role | Sees | Can change |
+|---|---|---|
+| Group CEO | Every hospital | Gives senior leadership access to any hospitals; lets one hospital's director see another hospital; sets each hospital's weight in the group score. Cannot give access to people inside a hospital. |
+| Senior leadership (COO, CFO…) | Only what the CEO grants | — |
+| Hospital director | Their whole hospital | Sole authority inside it: gives or blocks access for anyone there (ops manager, finance manager…), sets department weights, approves HOD requests, can let an HOD change KPI weights directly. Cannot change the hospital's weight set by the CEO. |
+| Hospital manager (ops, finance…) | Only what the director grants | — |
+| HOD | Their own department, with a department view of every KPI's importance and performance and who on the team does what | Sets up KPIs; weight changes go to the director as requests and apply automatically on approval. |
+| Staff | No scores, no graphs | Enter their own KPIs, report incidents, answer questions. |
+
+Anyone who can see a unit can ask a named person there a question. It pops up on that person's screen until answered. Incident reporting is open to everyone. The scoring formula cannot be edited in the app by anyone. Access grants are never deleted, only revoked, and every change is in the audit log.
+
+## The AI coordinator
+
+A coordinator panel (✦) on every screen lists what needs you, drafts questions and reminders, explains why a KPI moved, and lists points to weigh before a director approves a request. It suggests only: it cannot change scores, weights, approvals, safety gates or access. It runs **simulated** (template wording) unless a model such as MedGemma is connected on the hospital's own server. See [docs/AI_COORDINATOR.md](docs/AI_COORDINATOR.md).
+
 ## What the MVP does
 
 | Area | Feature |
@@ -35,7 +52,7 @@ The first screen for the group CEO, hospital directors and HODs. It shows one bi
 | Source check | A reviewer samples entries against the source register. |
 | Morning brief | A rules-based, ranked list per role: breaches, deadlines due soon, KPIs at the floor with no incident report, unanswered flags, and missing data. |
 
-Roles: KPI owner, reviewer, HOD, quality head, hospital director, group CEO, auditor.
+Roles: staff (KPI owner), reviewer, HOD, quality head, hospital manager, hospital director, senior leadership, group CEO, auditor.
 
 ## Run it
 
@@ -46,7 +63,7 @@ python -m pcm.seed                 # loads the synthetic demo group into pcm.db 
 python -m pcm.seed --hospitals 120 # or a large chain, to see the command view at scale
 python -m pcm.seed_network         # or the realistic 49-hospital "Nirvaha Health Network" (6 months of data) with the full department and NABH KPI catalogue
 uvicorn pcm.app:app --reload       # open http://127.0.0.1:8000 and pick a demo user
-pytest                             # 20 tests
+pytest                             # 33 tests
 python -m pcm.export_demo demo     # optional: static, clickable copy of the command view
 ```
 
@@ -63,7 +80,7 @@ The MVP leaves out:
 - HIS integration.
 - Multi-tenant hosting.
 - Notifications (WhatsApp or e-mail).
-- AI summaries.
+- A real AI model (the coordinator runs simulated until MedGemma is hosted; see docs/AI_COORDINATOR.md).
 
 These come in later phases of the blueprint. Sign-in and hosting must be in place before any real hospital data is entered.
 
