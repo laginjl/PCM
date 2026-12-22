@@ -1,0 +1,9 @@
+# Everything needed to run the checks CI runs. Install with: pip install -r requirements-dev.txt
+-r requirements.txt
+pytest==9.2.0
+pytest-cov==7.1.0
+ruff==0.17.7
+mypy==2.4.1
+# PostgreSQL driver for the migration tests only (PCM_TEST_POSTGRES_URL). Not a runtime dependency
+# until hosting is decided (docs/DECISIONS.md #7).
+psycopg[binary]==3.3.10
