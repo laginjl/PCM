@@ -65,6 +65,19 @@ Confirmed by the founder as recommended. Rules for writing migrations are in `do
 | Timezone-aware timestamps | Separate follow-up, not part of the baseline | Changes the deadline maths and display; it will be the first real migration | — |
 | Constraint names | A fixed naming convention on `Base.metadata` | Migrations can find and change constraints on SQLite and PostgreSQL | `NAMING_CONVENTION` |
 
+## CI (decided 23 Dec 2026)
+
+Confirmed by the founder as recommended.
+
+| Decision | Chosen | Why | Where |
+|---|---|---|---|
+| Type checking | mypy blocks merges; all existing errors were fixed first | Type errors in the scoring and permission code are bugs waiting to happen | `[tool.mypy]`, CI `types` job |
+| Python versions tested | 3.11 (the minimum in `pyproject.toml`) and 3.13 (the version in use) | Catches use of features newer than the declared minimum | CI `test` matrix |
+| Dependency updates | Dependabot, monthly, grouped; never auto-merged | Security fixes in pinned versions are not missed, without a stream of PRs | `.github/dependabot.yml` |
+| Long lines | Not checked (`E501` off) | The code base uses long lines on purpose; turning on `ruff format` would rewrite most files and is a separate decision | `[tool.ruff.lint]` |
+| Coverage floor | 80% (88% today) | Stops coverage sliding without blocking small changes | `[tool.coverage.report]` |
+| Requiring CI before merge | Not set: branch protection is a repository setting only the owner can change | — | GitHub Settings → Branches |
+
 ## KPI catalogue (pcm/catalogue.py)
 
 | Item | Status |

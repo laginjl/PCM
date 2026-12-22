@@ -64,7 +64,7 @@ The demo sign-in still lets anyone pick any user, so these rules protect real da
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt  # runtime plus test and check tools (requirements.txt alone to only run the app)
 python -m pcm.seed                 # builds pcm.db through the migrations and loads the synthetic demo group (3 hospitals)
 python -m pcm.seed --hospitals 120 # or a large chain, to see the command view at scale
 python -m pcm.seed_network         # or the realistic 49-hospital "Nirvaha Health Network" (6 months of data) with the full department and NABH KPI catalogue
@@ -81,6 +81,20 @@ Settings:
 - `PCM_TRUSTED_HOSTS`: comma-separated extra `host[:port]` values that forms may be posted from, for example the public name when a reverse proxy rewrites the `Host` header.
 
 The schema is managed by Alembic migrations, and the app refuses to start on a database that isn't at the latest one. To bring an existing database up to date, back it up and run `alembic upgrade head`. A `pcm.db` made before 12 Dec 2026 predates migrations: run `python -m pcm.seed` again. See [docs/MIGRATIONS.md](docs/MIGRATIONS.md).
+
+## Checks and CI
+
+Every push to any branch, and every pull request, runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml). It has three jobs, and each must pass:
+
+| Job | What it checks | Run it locally |
+|---|---|---|
+| Lint | `ruff` rules in `pyproject.toml` | `ruff check .` |
+| Types | `mypy` on `pcm/` | `mypy` |
+| Tests (Python 3.11 and 3.13) | All tests, coverage of at least 80%, and the migration tests on PostgreSQL 16 as well as SQLite | `pytest --cov` |
+
+All settings live in `pyproject.toml`, so a local run checks exactly what CI checks. To include PostgreSQL locally, set `PCM_TEST_POSTGRES_URL` (see [docs/MIGRATIONS.md](docs/MIGRATIONS.md)).
+
+Dependabot opens grouped update pull requests once a month for Python packages and GitHub Actions. They run through CI like any other change and are never merged automatically.
 
 Demo scenario worth opening:
 - Sign in as the **Group CEO**. Lakeview is ranked first because a critical-event review is overdue.
