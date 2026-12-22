@@ -27,6 +27,8 @@ _Session = None
 def configure(url: str | None = None):
     """(Re)create the engine; tests call this with an in-memory URL."""
     global _engine, _Session
+    if _engine is not None:
+        _engine.dispose()  # close the old engine's pooled connections before replacing it
     url = url or DATABASE_URL
     kwargs: dict[str, Any] = {"connect_args": {"check_same_thread": False}} if url.startswith("sqlite") else {}
     if url == "sqlite://":
