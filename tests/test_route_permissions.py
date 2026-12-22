@@ -272,3 +272,16 @@ def test_g8_secret_fails_closed_outside_dev():
     assert session_secret({"PCM_SECRET": key}) == key
     assert session_secret({"PCM_ENV": "dev"}) == DEV_SECRET
     assert session_secret({"PCM_ENV": "dev", "PCM_SECRET": key}) == key
+
+
+def test_entry_rows_must_be_complete(client):
+    """Uneven form lists used to be paired up by zip(), silently dropping the extra values."""
+    owner = user(PEOPLE["owner"])
+    er = northside_er()
+    kpi = q(select(Kpi).where(Kpi.unit_id == er.id, Kpi.owner_id == owner.id))[0]
+    login(client, owner)
+    before = len(q(select(Entry)))
+    r = client.post("/entries", data={"unit_id": er.id, "kpi_id": [kpi.id, kpi.id], "entry_date": ["2026-12-08"],
+                                      "case_ref": ["A", "B"], "value": ["5", "6"]})
+    assert r.status_code == 400
+    assert len(q(select(Entry))) == before

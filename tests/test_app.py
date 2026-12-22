@@ -107,14 +107,14 @@ def test_csv_exports(client):
 
 
 def test_bulk_scoring_matches_department_scoring(client):
-    from pcm import services as sv
     from pcm import scoring as sc
+    from pcm import services as sv
     s = dbm.session()
     try:
         hosp = s.scalars(select(Unit).where(Unit.name == "Lakeview Hospital")).one()
         period = sv.period_of(sv.now())
         bulk = sv.score_unit(s, hosp, period)
-        for child, d in zip(bulk.children, hosp.children):
+        for child, d in zip(bulk.children, hosp.children, strict=True):
             one = sv.score_unit(s, d, period)  # department path: per-KPI views
             assert child.grade == pytest.approx(one.grade)
             assert child.gate.status == one.gate.status

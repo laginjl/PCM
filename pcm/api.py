@@ -178,6 +178,7 @@ def series(db: Session, unit: Unit, at: datetime | None = None, weeks: int = SER
     entries they supersede. The chart computes control limits client-side.
     """
     from datetime import date as _date
+
     from .models import Entry
     at = at or sv.now()
     today = at.date() if isinstance(at, datetime) else at

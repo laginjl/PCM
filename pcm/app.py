@@ -300,8 +300,12 @@ def grid(unit_id: int, request: Request, user=Depends(current_user), db=Depends(
 def add_entries(request: Request, unit_id: int = Form(...), kpi_id: list[int] = Form(...),
                 entry_date: list[str] = Form(...), case_ref: list[str] = Form(...), value: list[str] = Form(...),
                 user=Depends(current_user), db=Depends(get_db)):
+    if not len(kpi_id) == len(entry_date) == len(case_ref) == len(value):
+        # Each grid row sends one of each; uneven lists mean a malformed form. Refuse rather than pair them up
+        # wrongly or silently drop the extras.
+        raise HTTPException(400, "Every row needs a KPI, date, case reference and value.")
     saved = 0
-    for kid, d, ref, val in zip(kpi_id, entry_date, case_ref, value):
+    for kid, d, ref, val in zip(kpi_id, entry_date, case_ref, value, strict=True):
         if not val.strip():
             continue
         kpi = db.get(Kpi, kid)

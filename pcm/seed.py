@@ -9,9 +9,9 @@ from __future__ import annotations
 import random
 from datetime import date, datetime, timedelta
 
-from . import db as dbm
 from sqlalchemy import insert
 
+from . import db as dbm
 from .models import Entry, Flag, Incident, Kpi, Unit, User
 from .services import audit, now, period_of, previous_periods
 

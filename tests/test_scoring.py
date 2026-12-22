@@ -48,7 +48,10 @@ def test_geometric_mean_punishes_a_weak_pillar_more_than_arithmetic():
     good = {"safety": .6, "clinical": .8, "operations": .9, "experience": .85, "finance": .95}
     bad = dict(good, safety=.2)
     g_drop = s.geometric_grade(good, CRIT) - s.geometric_grade(bad, CRIT)
-    a = lambda v: 100 * sum(CRIT[p] * v[p] for p in v)
+
+    def a(v):  # the v1 additive mean, for comparison
+        return 100 * sum(CRIT[p] * v[p] for p in v)
+
     assert g_drop > a(good) - a(bad)
 
 

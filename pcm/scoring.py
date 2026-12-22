@@ -9,9 +9,9 @@ docs/DECISIONS.md).
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Iterable, Mapping
 
 PILLARS = ("safety", "clinical", "operations", "experience", "finance")
 PILLAR_LABELS = {
@@ -187,7 +187,7 @@ class Gate:
             return "open"
         return "clear"
 
-    def __add__(self, other: "Gate") -> "Gate":
+    def __add__(self, other: Gate) -> Gate:
         return Gate(self.open + other.open, self.breach + other.breach,
                     self.events_this_period + other.events_this_period)
 
@@ -217,7 +217,7 @@ class UnitScore:
     completeness: float | None
     gate: Gate
     kpis: list[KpiResult] = field(default_factory=list)
-    children: list["UnitScore"] = field(default_factory=list)
+    children: list[UnitScore] = field(default_factory=list)
 
     @property
     def reliable(self) -> bool:

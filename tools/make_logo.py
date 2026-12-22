@@ -7,6 +7,7 @@ square-bottomed gate notch at the top centre (18 wide, 30 deep) and a data-blue
 dot (radius 7) in the open space below the gate.
 """
 from pathlib import Path
+
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont

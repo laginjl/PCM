@@ -53,8 +53,8 @@ class Unit(Base):
     lambdas: Mapped[dict] = mapped_column(JSON, default=dict)  # this unit's weight per pillar inside its parent
     na_pillars: Mapped[list] = mapped_column(JSON, default=list)  # approved not-applicable pillars
 
-    parent: Mapped["Unit | None"] = relationship(remote_side=[id], back_populates="children")
-    children: Mapped[list["Unit"]] = relationship(back_populates="parent", order_by="Unit.id")
+    parent: Mapped[Unit | None] = relationship(remote_side=[id], back_populates="children")
+    children: Mapped[list[Unit]] = relationship(back_populates="parent", order_by="Unit.id")
 
 
 class User(Base):
@@ -121,7 +121,7 @@ class Entry(Base):
 
     kpi: Mapped[Kpi] = relationship()
     entered_by: Mapped[User] = relationship()
-    supersedes: Mapped["Entry | None"] = relationship(remote_side=[id])
+    supersedes: Mapped[Entry | None] = relationship(remote_side=[id])
 
 
 class Incident(Base):
