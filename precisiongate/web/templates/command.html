@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block title %}Command centre{% endblock %}{% block main %}
+<div class="head"><div><h1>{{ top.name }}</h1><p class="lead">{{ total }} thing{{ 's' if total != 1 }} to decide in {{ period|period }}. Breaches come first, then open events, then the rest in the order of the attention policy.</p></div>
+<div class="tabs"><a href="/command"{% if view=='league' %} aria-current="page"{% endif %}>League view</a><a href="/command?view=management"{% if view=='management' %} aria-current="page"{% endif %}>Management view</a></div></div>
+{% if me %}<section class="panel">{{ m.trio(me) }}{{ m.why(me) }}</section>{% endif %}
+<div class="two"><div><section class="panel"><h2>Needs a decision</h2>{% if items %}{{ m.items(items) }}{% if total > items|length %}<p><a href="/attention">See all {{ total }}</a></p>{% endif %}{% else %}<p>Nothing is waiting in this cycle.</p>{% endif %}</section>
+{% if below %}<section class="panel"><h2>Units beneath</h2><div class="wrap"><table><thead><tr><th>Unit</th><th>Gate</th><th>Grade</th><th>Band</th></tr></thead><tbody>{% for x in below %}<tr><td><a href="/unit/{{ x.unit.id }}?view={{ view }}">{{ x.unit.name }}</a></td>{{ m.cells(x) }}</tr>{% endfor %}</tbody></table></div></section>{% endif %}</div>
+<div><section class="panel"><h2>Waiting for you</h2>{% set n = todo.sign|length + todo.disputes|length + todo.proposals|length + todo.verify|length %}{% if not n %}<p class="mute">Nothing needs your signature or approval.</p>{% endif %}
+<ul class="todo">{% for j in todo.sign %}<li>{{ m.pill('pending','Sign') }}<div class="g"><a href="/unit/{{ j.unit_id }}">Judgement for {{ j.unit.name }}</a><small>{{ j.period|period }}, revision {{ j.revision }}</small></div></li>{% endfor %}
+{% for j in todo.disputes %}<li>{{ m.pill('pending','Decide') }}<div class="g"><a href="/unit/{{ j.unit_id }}">Disagreement in {{ j.unit.name }}</a><small>{{ j.explanation }}</small></div></li>{% endfor %}
+{% for r in todo.proposals %}<li>{{ m.pill('pending','Approve') }}<div class="g"><a href="/change/{{ r.id }}">{{ KINDS[r.kind][0] }}, {{ r.unit.name }}</a><small>From {{ r.proposed_by.name }}</small></div></li>{% endfor %}
+{% if todo.verify %}<li>{{ m.pill('pending','Check') }}<div class="g"><a href="/evidence">{{ todo.verify|length }} figure{{ 's' if todo.verify|length > 1 }} to verify</a><small>Against the source register</small></div></li>{% endif %}</ul></section>
+{% if me %}<section class="panel"><h2>Five pillars</h2><div class="wrap">{{ m.pillars(me) }}</div></section>{% endif %}</div></div>{% endblock %}

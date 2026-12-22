@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PrecisionGate working demo</title>
+<meta name="claude:search" content="Working demonstration of PrecisionGate, a hospital governance platform built on Precision Care Management. Choose a person, from group chief executive to data entry staff, then enter evidence, sign judgements, decide proposals, handle critical events and run improvement actions for an invented three hospital group. Navy and white desktop application. Also known as the PCM software demo or Gate Grade Band demo.">
+<link rel="stylesheet" href="static/app.css">
+<style>:root{color-scheme:light}
+#load{min-height:100vh;background:#142238;color:#e4ebf5;display:grid;place-content:center;padding:32px;gap:18px}#load img{width:280px;max-width:80vw}#load p{margin:0;font-size:1.1rem}
+#bar{height:6px;border-radius:3px;background:#263a55;overflow:hidden}#bar i{display:block;height:100%;width:8%;background:#438be8;transition:width .6s}
+#busy{position:fixed;inset:0 0 auto;height:3px;background:#438be8;z-index:20;transform:scaleX(0);transform-origin:left;transition:transform .5s}#busy.on{transform:scaleX(.8)}
+@media(prefers-reduced-motion:reduce){#busy,#bar i{transition:none}}</style></head>
+<body><div id="busy" hidden></div><div id="load"><img src="static/logo-horizontal-white.svg" alt="PrecisionGate"><div id="bar"><i></i></div><p id="say" role="status">Loading the program</p><p id="hint">The whole application runs inside this page. The first start takes about ten to thirty seconds.</p></div><div id="app"></div>
+<script src="static/app.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id), root = $('app'), stack = [];
+  let here = '/', n = 0, busy = false; const waiting = new Map();
+  const widths = { 'Loading the program': 30, 'Preparing the hospitals': 65, 'Starting PrecisionGate': 85 };
+  const stop = text => { $('say').textContent = 'The demo could not start in this browser.'; $('hint').textContent = text; };
+  const w = new Worker('worker.js', { type: 'module' });
+  w.onerror = e => stop(e.message || 'Please try a current version of Chrome, Edge, Safari or Firefox.');
+  w.onmessage = ({ data: m }) => {
+    if (m.step) { $('say').textContent = m.step; $('bar').firstChild.style.width = widths[m.step] + '%'; }
+    else if (m.failed) stop(m.failed);
+    else if (m.ready) go('GET', '/signin');
+    else { waiting.get(m.id)?.(m); waiting.delete(m.id); }
+  };
+  const ask = q => new Promise(r => { q.id = ++n; waiting.set(q.id, r); w.postMessage(q); });
+  async function go(method, path, body = '', back = false) {
+    if (busy) return; busy = true; $('busy').hidden = false; requestAnimationFrame(() => $('busy').classList.add('on'));
+    const m = await ask({ method, path, body, referer: here });
+    busy = false; $('busy').classList.remove('on'); $('busy').hidden = true; $('load').hidden = true; $('load').style.display = 'none';
+    if (m.error) { root.innerHTML = '<main><div class="panel"><h1>Something went wrong</h1><p id="err"></p><p><a class="btn" href="/">Start again</a></p></div></main>'; $('err').textContent = m.error.split('\n').filter(Boolean).pop(); return; }
+    const doc = new DOMParser().parseFromString(m.html, 'text/html');
+    doc.querySelectorAll('img[src^="/"]').forEach(i => i.setAttribute('src', i.getAttribute('src').slice(1)));
+    doc.querySelectorAll('noscript').forEach(e => e.remove());
+    const from = scrollY;
+    if (!back && m.path !== here) stack.push([here, from]);
+    here = m.path; root.replaceChildren(...doc.body.childNodes);
+    const top = root.querySelector('.top');
+    if (top && stack.length) { const b = document.createElement('button'); b.className = 'alt'; b.type = 'button'; b.textContent = 'Back'; b.onclick = () => { const [p] = stack.pop(); go('GET', p.startsWith('/signin') ? '/' : p, '', true); }; top.prepend(b); }
+    scrollTo(0, 0); root.querySelector('[autofocus]')?.focus();
+  }
+  document.addEventListener('click', e => {
+    const a = e.target.closest('a[href]'); if (!a) return; const h = a.getAttribute('href');
+    if (h.startsWith('#')) { e.preventDefault(); const t = root.querySelector(h); if (t) { t.tabIndex = -1; t.focus(); } return; }
+    if (h.startsWith('/')) { e.preventDefault(); go('GET', h); } else if (h.startsWith('http://demo/')) { e.preventDefault(); go('GET', h.slice(11)); }
+  });
+  document.addEventListener('submit', e => {
+    e.preventDefault(); const f = e.target, d = new URLSearchParams(new FormData(f, e.submitter?.name ? e.submitter : undefined));
+    const to = f.getAttribute('action') || here.split('?')[0];
+    f.method === 'post' ? go('POST', to, d.toString()) : go('GET', to + '?' + d);
+  });
+}
+</script></body></html>

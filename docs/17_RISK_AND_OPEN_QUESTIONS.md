@@ -1,0 +1,32 @@
+# Risks and open questions
+
+## Open questions
+
+| Id | Question | Who decides | Recommendation |
+|---|---|---|---|
+| OQ 01 | Statistical sign off of the band | Healthcare statistician | Appoint now |
+| OQ 02 | Final Critical Requirements | Council | At least two senior clinicians and the quality lead |
+| OQ 03 | Members of the interim board | Product Owner | Include one independent senior clinician, as Article 34 says |
+| OQ 04 | CF 01, weights changed by a department head alone | Product Owner | Keep the Charter rule |
+| OQ 05 | Safety minimum for non clinical units | Council | None until decided, shown openly |
+| OQ 06 | Conversion of activity units | Group quality lead | Fix in the companion document |
+| OQ 07 | Attention policy AP 1 | Product Owner, then group | Review after the first pilot cycle |
+| OQ 08 | Pilot site and protocol | Product Owner | One emergency department in shadow mode |
+| OQ 09 | Legal review, Article 32 | Health data lawyer | Before any real data |
+
+## Companion documents needed before a pilot
+
+Indicator catalogue, standards, Critical Requirements, weights, attention policy, scoring constants, statistical specification, listed reasons for adjustments, verification audit rules. The versions in the software are demo content and are not approved.
+
+## Risks
+
+| Id | Risk | Level | Response |
+|---|---|---|---|
+| R 01 | Entry adds work | High | Import first, time it before and after |
+| R 02 | Band is wrong | High | Provisional label, statistician, audits |
+| R 03 | Too few cases for a signal | High | Longer windows, say so plainly |
+| R 04 | Grade used for blame or pay | High | Shadow mode, staff see no scores |
+| R 05 | No proof of benefit | High | Registered pilot with outside outcomes |
+| R 06 | Vendors refuse connections | High | Files must be enough |
+| R 07 | Personal data typed into notes | Medium | Guidance now, automatic check planned |
+| R 09 | Scope too large | High | Stages with gates |

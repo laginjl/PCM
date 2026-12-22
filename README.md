@@ -1,4 +1,8 @@
-# PrecisionGate — pilot MVP
+# PrecisionGate
+
+This repository holds two packages. `precisiongate/` implements PCM Version 2 and is where new work goes: start at [docs/00_PRODUCT_VISION.md](docs/00_PRODUCT_VISION.md), and see [docs/14_DEPLOYMENT_AND_OPERATIONS.md](docs/14_DEPLOYMENT_AND_OPERATIONS.md) to run it. `pcm/` is the earlier pilot MVP, described below.
+
+# The earlier pilot MVP
 
 PrecisionGate is the software form of **PCM (Precision Care Management)**: a performance and governance layer that sits on top of NABH/JCI accreditation and makes every department's priorities explicit, measured and owned.
 

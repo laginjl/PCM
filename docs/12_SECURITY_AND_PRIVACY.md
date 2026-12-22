@@ -1,0 +1,30 @@
+# Security and privacy
+
+Status: controls below are Implemented where stated. No outside security test or legal review has taken place. **Do not enter real hospital or patient data.** No statutory compliance is claimed.
+
+## Implemented
+
+* Passwords hashed with scrypt. Lock for 15 minutes after 5 failures. Sign out after 30 idle minutes or 12 hours.
+* Session tokens stored only as hashes, in a strict, script proof cookie.
+* Posts from another site refused. Content policy blocks outside and inline scripts.
+* Authority and customer scope checked on the server.
+* Audit chain sealed with `PG_AUDIT_KEY`, which must be kept outside the database.
+* PostgreSQL triggers refuse change or removal on nine record tables.
+
+## What the seal does not cover
+
+* A person holding both the database and the key could rewrite history.
+* Loss of the newest events is seen only by comparing with a copy of the last seal kept elsewhere. That copy is not automated yet.
+* A database owner can remove triggers. The seal then shows the damage.
+
+## Reports without a name
+
+The event stores no user, but a sign in record for that time exists. This is confidential, not anonymous, and staff must be told.
+
+## Before real data
+
+Two factor sign in, single sign on, encryption in transit and at rest with managed keys, row level security, retention and deletion rules, a check for names typed into notes, alerts, incident plan, ASVS 5.0.0 review, penetration test, legal review of controller and processor duties, and a data protection notice.
+
+## AI
+
+No AI component exists and no data is sent to any AI provider.

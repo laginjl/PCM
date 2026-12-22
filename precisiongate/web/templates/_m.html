@@ -1,0 +1,32 @@
+{% macro icon(n) %}<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+{%- if n in ('clear','on_track','at_target','approved','closed') %}<path d="M3 8.5l3.2 3L13 4.5"/>
+{%- elif n in ('breach',) %}<path d="M4 4l8 8M12 4l-8 8"/>
+{%- elif n in ('open','pending') %}<circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.6"/>
+{%- elif n in ('watch','between') %}<path d="M3 8h10"/>
+{%- elif n in ('act_now','below_floor','refused') %}<path d="M8 3v9M4.2 8.6L8 12.4l3.8-3.8"/>
+{%- else %}<circle cx="8" cy="8" r="2"/>{% endif %}</svg>{% endmacro %}
+{% macro pill(cls, text, big=false) %}<span class="pill {{ cls }}{{ ' big-pill' if big }}">{{ icon(cls) }}{{ text }}</span>{% endmacro %}
+{% macro gate(g, big=false) %}{{ pill(g.status, {'clear':'Clear','open':'Open: ' ~ g.open_events,'breach':'Breach: ' ~ g.breaches}[g.status], big) }}{% endmacro %}
+{% macro verdict(x, big=false) %}{% if not x.reliable %}{{ pill('none', 'Not reliable', big) }}{% elif x.verdict %}{{ pill(x.verdict, VERDICT_LABELS[x.verdict], big) }}{% endif %}{% endmacro %}
+{% macro number(x) %}{% if x.r.grade %}{{ x.r.grade.points|points }}{% else %}<span class="nog">No grade</span>{% endif %}{% endmacro %}
+{% macro band(x, wide=false) %}{{ fig.band(x.r.band[0], x.r.band[1], x.r.grade.points if x.r.grade else none, 100*x.frame.watch, 100*x.frame.on_track, wide) }}{% endmacro %}
+{% macro cells(x) %}<td>{{ gate(x.r.gate) }}</td><td class="nw"><span class="grade">{{ number(x) }}</span>{{ verdict(x) }}</td><td class="nw">{{ band(x) }} <small class="mute">{{ x.r.band[0]|round|int }} to {{ x.r.band[1]|round|int }}</small></td>{% endmacro %}
+{% macro why(x) %}
+{%- set r = x.r %}
+{%- if not r.grade %}<p>The grade is withheld because {{ r.missing_pillars|pillar_names }} has no figures this cycle. Missing is never counted as poor and never filled with a guess.</p>
+{%- elif not x.reliable %}<p>Only {{ r.received }} of {{ r.due }} figures arrived. Below {{ (100*x.frame.completeness_minimum)|int }}% the grade is not reliable.</p>{% endif %}
+{%- if r.grade and r.grade.capped_by %}<p><b>Held down by the floor rule.</b> Without it the grade would read {{ (100*r.grade.uncapped)|points }}. {{ r.grade.capped_by|pillar_names }} is under its floor, and strength elsewhere cannot make up for that.</p>{% endif %}
+{%- if r.capped_below %}<p>{{ r.capped_below }} unit{{ 's' if r.capped_below > 1 }} beneath this one {{ 'are' if r.capped_below > 1 else 'is' }} held down by the floor rule. This level's own figures do not show that, so it is stated here.</p>{% endif %}
+{% endmacro %}
+{% macro trio(x) %}<div class="trio">
+<div><div class="k">Gate</div>{{ gate(x.r.gate, true) }}</div>
+<div><div class="k">Grade</div><div class="gv"><span class="big">{{ number(x) }}</span>{{ verdict(x) }}</div></div>
+<div><div class="k">Band {{ x.r.band[0]|round|int }} to {{ x.r.band[1]|round|int }} <span title="The band method waits for a healthcare statistician's sign off">(provisional)</span></div>{{ band(x, true) }}</div></div>{% endmacro %}
+{% macro pillars(x) %}<table><thead><tr><th>Pillar</th><th class="n">Attainment</th><th>Range (line: floor)</th></tr></thead><tbody>
+{% for p in PILLARS %}<tr><td>{{ PILLAR_LABELS[p] }}{% if p not in x.r.not_applicable %}<br><small class="mute">Weight {{ (100*x.s.weights[p])|num }}%</small>{% endif %}</td>
+{% if p in x.r.not_applicable %}<td colspan="2" class="mute">Not applicable to this kind of unit. Its weight is shared by the others.</td>
+{% else %}<td class="n"><b>{{ (100*x.r.pillars[p])|points if p in x.r.pillars else 'No figure' }}</b></td><td>{{ fig.pillar_bar(x.r.pillars.get(p), x.r.pillars_low[p], x.r.pillars_high[p], x.frame.pillar_floor[p]) }}
+{% if p in x.r.pillars and x.r.pillars[p] < x.frame.pillar_floor[p] %}{{ pill('below_floor','Under floor') }}{% endif %}</td>{% endif %}</tr>{% endfor %}</tbody></table>{% endmacro %}
+{% macro items(rows) %}<ul class="todo">{% for i in rows %}<li>{% if i.basis == 'gate' %}{{ pill('breach' if i.detail.rule == 'breach' else 'open', 'Breach' if i.detail.rule == 'breach' else 'Open event') }}{% else %}{{ pill('plain', BASIS_LABELS[i.basis]) }}{% endif %}
+<div class="g"><a href="/item/{{ i.id }}">{{ i.headline }}</a><small>{{ i.unit.name }}{% if i.unit.level != 'hospital' and i.unit.parent %}, {{ i.unit.parent.name }}{% endif %}. {{ i.owner.name if i.owner else 'No owner' }} by {{ i.deadline|day }}</small></div></li>{% endfor %}</ul>{% endmacro %}
+{% macro change_text(d) %}{% for k, v in d.items() if k != 'requirement_id' %}{% if k in PILLAR_LABELS %}{{ PILLAR_LABELS[k] }} {{ (100*v)|num }}%{% elif k == 'reason_code' %}{{ ADJUSTMENT_REASONS[v] }}{% elif k == 'expires' %}until {{ v|period }}{% elif k in ('status','statement') %}{{ v }}{% else %}{{ k|capitalize }} {{ v|num }}{% endif %}{{ '; ' if not loop.last }}{% endfor %}{% endmacro %}
