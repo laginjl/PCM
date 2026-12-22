@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import statistics
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
@@ -146,13 +147,13 @@ def is_due(kpi: Kpi, period: str, at: datetime | None = None) -> bool:
 
 
 def kpi_view(db: Session, kpi: Kpi, period: str, entries: list[Entry] | None = None,
-             incidents: list[Incident] | None = None) -> KpiView:
+             incidents: Sequence[Incident] | None = None) -> KpiView:
     if entries is None:
         entries = current_entries(db, [kpi.id], period)
     na = kpi.not_applicable or kpi.pillar in (kpi.unit.na_pillars or [])
     state = sc.kpi_state(len(entries), kpi.min_volume, not_applicable=na, due=is_due(kpi, period))
     value = aggregate(kpi, [e.value for e in entries])
-    x = sc.normalise(value, kpi.target, kpi.floor) if state == "submitted" else None
+    x = sc.normalise(value, kpi.target, kpi.floor) if state == "submitted" and value is not None else None
     tier = max((e.trust_tier for e in entries), default=kpi.trust_tier)
     res = sc.KpiResult(kpi.id, kpi.pillar, kpi.weight, state, value=value, x=x, trust_tier=tier, volume=len(entries))
     floor_entries = [e for e in entries if sc.normalise(e.value, kpi.target, kpi.floor) == 0.0]
@@ -167,7 +168,7 @@ def kpi_view(db: Session, kpi: Kpi, period: str, entries: list[Entry] | None = N
 
 # ---------------------------------------------------------------- scoring
 
-def critical_events(db: Session, unit: Unit) -> list[Incident]:
+def critical_events(db: Session, unit: Unit) -> Sequence[Incident]:
     return db.scalars(select(Incident).where(Incident.unit_id == unit.id, Incident.priority == "P1")).all()
 
 
@@ -231,7 +232,7 @@ def _score_bulk(db: Session, root: Unit, period: str, at: datetime) -> sc.UnitSc
                 na = k.not_applicable or k.pillar in (u.na_pillars or [])
                 state = sc.kpi_state(len(es), k.min_volume, not_applicable=na, due=is_due(k, period, at))
                 value = aggregate(k, [e.value for e in es])
-                x = sc.normalise(value, k.target, k.floor) if state == "submitted" else None
+                x = sc.normalise(value, k.target, k.floor) if state == "submitted" and value is not None else None
                 tier = max((e.trust_tier for e in es), default=k.trust_tier)
                 results.append(sc.KpiResult(k.id, k.pillar, k.weight, state, value=value, x=x, trust_tier=tier,
                                             volume=len(es)))
@@ -268,7 +269,8 @@ def morning_brief(db: Session, user: User, period: str, at: datetime | None = No
     depts = [d for d in departments_under(user.unit)]
     items: list[BriefItem] = []
     for d in depts:
-        name = d.name if user.unit.level == "department" or d.parent_id == user.unit_id else f"{d.parent.name} · {d.name}"
+        nested = user.unit.level != "department" and d.parent_id != user.unit_id
+        name = f"{d.parent.name} · {d.name}" if nested and d.parent is not None else d.name
         for inc in critical_events(db, d):
             ev = sc.CriticalEvent(inc.occurred_at, inc.contained_at, inc.reviewed_at)
             st = ev.status(at)

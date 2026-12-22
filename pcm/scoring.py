@@ -12,6 +12,7 @@ import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import TypedDict
 
 PILLARS = ("safety", "clinical", "operations", "experience", "finance")
 PILLAR_LABELS = {
@@ -33,7 +34,13 @@ REVIEW_DEADLINE = timedelta(days=7)
 RELIABLE_COMPLETENESS = 0.80
 
 # DEFAULT: verdict tiers for a grade. Shown with an icon and a word, never colour alone.
-TIERS = [
+class Tier(TypedDict):
+    key: str
+    label: str
+    min: float
+
+
+TIERS: list[Tier] = [
     {"key": "strong", "label": "On track", "min": 85},
     {"key": "watch", "label": "Watch", "min": 70},
     {"key": "act", "label": "Act now", "min": 0},
@@ -265,8 +272,8 @@ def roll_up(unit_id: int, name: str, children: list[UnitScore], weights: Mapping
         parts = []
         for c in children:
             if c.band:
-                lam = lambdas.get(c.unit_id, {})
-                w = sum(lam.get(p, 1.0) for p in c.pillars) / len(c.pillars) if c.pillars else 1.0
+                child_lambdas = lambdas.get(c.unit_id, {})
+                w = sum(child_lambdas.get(p, 1.0) for p in c.pillars) / len(c.pillars) if c.pillars else 1.0
                 parts.append((w, (c.band[1] - c.band[0]) / 2))
         tw = sum(w for w, _ in parts)
         half = max(1.0, math.sqrt(sum((w * h) ** 2 for w, h in parts)) / tw) if tw else 10.0

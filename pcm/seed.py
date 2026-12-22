@@ -20,7 +20,8 @@ MKT_W = {"safety": .05, "operations": .35, "experience": .25, "finance": .35}
 HOSP_W = {"safety": .30, "clinical": .30, "operations": .15, "experience": .10, "finance": .15}
 
 # code, name, pillar, standard, unit, target, floor, min volume, aggregation, per-day samples
-ER_KPIS = [
+KpiRow = tuple[str, str, str, str, str, float, float, int, str, float]
+ER_KPIS: list[KpiRow] = [
     ("ER-01", "Door-to-balloon time, primary PCI", "clinical", "Clinical timeliness", "min", 90, 150, 3, "median", 0.15),
     ("ER-02", "Door-to-ECG for chest pain", "clinical", "Clinical timeliness", "min", 10, 30, 5, "median", 1),
     ("ER-03", "Sepsis antibiotics within 1 hour", "clinical", "Clinical timeliness", "%", 90, 50, 5, "mean", 1),
@@ -34,7 +35,7 @@ ER_KPIS = [
     ("ER-11", "Shifts meeting planned nurse staffing", "experience", "Staff experience", "%", 95, 75, 5, "mean", 1),
     ("ER-12", "ER bills finalised within 24 hours", "finance", "Revenue cycle", "%", 98, 85, 5, "mean", 1),
 ]
-ICU_KPIS = [
+ICU_KPIS: list[KpiRow] = [
     ("ICU-01", "Ventilator bundle compliance", "safety", "Infection control", "%", 95, 70, 5, "mean", 1),
     ("ICU-02", "CLABSI per 1,000 line days", "safety", "Infection control", "rate", 1, 4, 1, "mean", 0.1),
     ("ICU-03", "Unplanned readmission to ICU within 48 h", "clinical", "Outcomes", "%", 2, 6, 2, "mean", 0.25),
@@ -42,7 +43,7 @@ ICU_KPIS = [
     ("ICU-05", "Family communication within 24 h of admission", "experience", "Patient experience", "%", 95, 70, 5, "mean", 1),
     ("ICU-06", "ICU bills finalised within 24 hours", "finance", "Revenue cycle", "%", 98, 85, 5, "mean", 1),
 ]
-MKT_KPIS = [
+MKT_KPIS: list[KpiRow] = [
     ("MK-01", "New patient enquiries converted", "finance", "Revenue growth", "%", 30, 10, 1, "mean", 0.25),
     ("MK-02", "Campaign approvals with compliance sign-off", "safety", "Advertising compliance", "%", 100, 80, 1, "mean", 0.25),
     ("MK-03", "Enquiry response within 1 hour", "operations", "Responsiveness", "%", 90, 60, 5, "mean", 1),
@@ -72,7 +73,8 @@ SITES = ["Central", "North", "South", "East", "West", "City", "Old Town", "Ring 
 
 def _generated_hospitals(n: int, rng: random.Random):
     """Names for a large synthetic chain: city + site, spread across regions."""
-    out, cities = [], [(r, c) for r, cs in REGIONS.items() for c in cs]
+    out: list[tuple[str, float, float, str, str, float]] = []
+    cities = [(r, c) for r, cs in REGIONS.items() for c in cs]
     i = 0
     while len(out) < n:
         region, city = cities[i % len(cities)]
@@ -116,7 +118,7 @@ def seed(reset: bool = True, hospitals: int = 3) -> None:
         director = User(name=f"Dr. {short} Director", role="director", unit_id=h.id)
         qh = User(name=f"{short} Quality Head", role="quality", unit_id=h.id)
         s.add_all([director, qh])
-        depts = [
+        depts: list[tuple[str, str, dict[str, float], list[KpiRow], dict[str, float], list[str]]] = [
             ("Emergency", "critical_care", CRIT_W, ER_KPIS, {"safety": .45, "clinical": .5, "operations": .4, "experience": .4, "finance": .3}, []),
             ("ICU", "critical_care", CRIT_W, ICU_KPIS, {"safety": .45, "clinical": .5, "operations": .3, "experience": .3, "finance": .3}, []),
             ("Marketing", "non_clinical", MKT_W, MKT_KPIS, {"safety": .10, "operations": .3, "experience": .3, "finance": .4}, ["clinical"]),
@@ -167,12 +169,13 @@ def seed(reset: bool = True, hospitals: int = 3) -> None:
     er = s.query(Unit).filter_by(name="Emergency", parent_id=s.query(Unit).filter_by(name="Northside Hospital").one().id).one()
     d2b = s.query(Kpi).filter_by(unit_id=er.id, code="ER-01").one()
     priya = s.query(User).filter(User.unit_id == er.id, User.name.like("Sr. Priya%")).one()
-    day = t_now.date() - timedelta(days=min(3, t_now.day - 1))
-    first = Entry(kpi_id=d2b.id, period=period_of(day), entry_date=day, case_ref="MI-2301", value=180,
-                  entered_by_id=priya.id, entered_at=datetime.combine(day, datetime.min.time()) + timedelta(hours=14, minutes=32))
+    case_day = t_now.date() - timedelta(days=min(3, t_now.day - 1))
+    first = Entry(kpi_id=d2b.id, period=period_of(case_day), entry_date=case_day, case_ref="MI-2301", value=180,
+                  entered_by_id=priya.id,
+                  entered_at=datetime.combine(case_day, datetime.min.time()) + timedelta(hours=14, minutes=32))
     s.add(first)
     s.flush()
-    s.add(Entry(kpi_id=d2b.id, period=period_of(day), entry_date=day, case_ref="MI-2301", value=280,
+    s.add(Entry(kpi_id=d2b.id, period=period_of(case_day), entry_date=case_day, case_ref="MI-2301", value=280,
                 entered_by_id=priya.id, entered_at=first.entered_at + timedelta(hours=1, minutes=33),
                 supersedes_id=first.id, correction_reason="Typing error: cath lab register shows 280 minutes."))
 

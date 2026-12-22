@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 from datetime import datetime, timedelta
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -38,7 +39,7 @@ def _r(v, nd=1):
     return None if v is None else round(v, nd)
 
 
-def _node(u: sc.UnitScore, units: dict[int, Unit], kpis: dict[int, Kpi], trend: dict[int, list]) -> dict:
+def _node(u: sc.UnitScore, units: dict[int, Unit], kpis: dict[int, Kpi], trend: dict[Any, list]) -> dict:
     unit = units[u.unit_id]
     d = {
         "id": u.unit_id, "name": u.name, "level": unit.level, "region": unit.region, "city": unit.city,
@@ -98,7 +99,7 @@ def _attention(db: Session, root: sc.UnitScore, units: dict[int, Unit], trend: d
         return u.name
 
     dept_ids = [s.unit_id for s in _walk(root) if units[s.unit_id].level == "department"]
-    items = []
+    items: list[dict[str, Any]] = []
     incs = db.scalars(select(Incident).where(Incident.priority == "P1", Incident.unit_id.in_(dept_ids))).all()
     for inc in incs:
         st = sc.CriticalEvent(inc.occurred_at, inc.contained_at, inc.reviewed_at).status(at)
@@ -187,7 +188,7 @@ def series(db: Session, unit: Unit, at: datetime | None = None, weeks: int = SER
     ids = [unit.id]
     frontier = [unit.id]
     while frontier:
-        kids = db.scalars(select(Unit.id).where(Unit.parent_id.in_(frontier))).all()
+        kids = list(db.scalars(select(Unit.id).where(Unit.parent_id.in_(frontier))).all())
         ids += kids
         frontier = kids
     kpis = db.scalars(select(Kpi).where(Kpi.unit_id.in_(ids))).all()

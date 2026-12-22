@@ -18,6 +18,8 @@ Tuple: (code, name, pillar, unit, target, floor, min_volume, aggregation,
 """
 from __future__ import annotations
 
+from typing import TypedDict
+
 S, C, O, E, F = "safety", "clinical", "operations", "experience", "finance"
 
 TEMPLATE_WEIGHTS = {
@@ -312,7 +314,13 @@ DEPARTMENTS: dict[str, dict] = {
 }
 
 # Which departments a hospital has, by type. tier 1 = everywhere, 2 = multi-speciality and up, 3 = flagship only.
-HOSPITAL_TYPES = {
+class HospitalType(TypedDict):
+    label: str
+    max_tier: int
+    beds: tuple[int, int]
+
+
+HOSPITAL_TYPES: dict[str, HospitalType] = {
     "flagship": {"label": "Tertiary / quaternary", "max_tier": 3, "beds": (450, 750)},
     "multi": {"label": "Multi-speciality", "max_tier": 2, "beds": (200, 420)},
     "secondary": {"label": "Secondary care", "max_tier": 1, "beds": (80, 190)},
@@ -327,7 +335,7 @@ def departments_for(kind: str) -> list[str]:
 
 def counts() -> dict:
     ks = [k for d in DEPARTMENTS.values() for k in d["kpis"]]
-    by = {}
+    by: dict[str, int] = {}
     for k in ks:
         by[k[8]] = by.get(k[8], 0) + 1
     nabh = {k[9] for k in ks if k[8] == "NABH"}
