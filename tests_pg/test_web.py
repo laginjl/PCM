@@ -15,7 +15,7 @@ from precisiongate.models import (
     Unit,
     User,
 )
-from precisiongate.services import auth
+from precisiongate.services import auth, second
 
 
 @pytest.fixture
@@ -129,9 +129,9 @@ def test_password_lockout_and_idle_session(client, db, monkeypatch):
     db.commit()
     c = client()
     ok = {"login": "ceo", "password": "correct horse"}
-    assert c.post("/signin", data=ok).status_code == 303 and c.get("/").status_code == 200
+    assert c.post("/signin", data=ok).status_code == 303 and c.get("/").headers["location"] == "/second-step"
     monkeypatch.setenv("PG_FIXED_NOW", "2026-12-22T10:31:00")
-    assert c.get("/").status_code == 303  # idle for more than thirty minutes
+    assert c.get("/").headers["location"] == "/signin"  # idle for more than thirty minutes
     for _ in range(5):
         assert c.post("/signin", data=ok | {"password": "wrong"}).status_code == 401
     assert c.post("/signin", data=ok).status_code == 401  # locked
@@ -235,6 +235,7 @@ def test_an_indicator_form_reaches_the_register(client, db):
 
 
 def test_first_password_must_be_changed(client, db, monkeypatch):
+    monkeypatch.setattr(second, "required", lambda _: False)  # the second step has its own tests
     monkeypatch.setenv("PG_ENV", "test")
     u = db.scalar(select(User).where(User.login == "director.city"))
     u.password_hash = auth.hash_password("a long enough secret")

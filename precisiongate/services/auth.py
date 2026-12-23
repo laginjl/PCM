@@ -11,8 +11,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import clock
+from .. import db as database
 from ..models import LoginSession, User
-from . import audit
+from . import audit, second
 from .errors import RuleError
 
 IDLE = timedelta(minutes=30)  # shared hospital workstations
@@ -37,10 +38,13 @@ def demo_mode() -> bool:
     return os.environ.get("PG_ENV") == "demo"
 
 
-def open_session(db: Session, user: User, how: str) -> str:
+def open_session(db: Session, user: User, how: str, halfway: bool = False) -> str:
+    database.scope(db, user.tenant_id)
     token = secrets.token_urlsafe(32)
     t = clock.now()
-    db.add(LoginSession(token_hash=hashlib.sha256(token.encode()).hexdigest(), user_id=user.id, created_at=t, last_seen_at=t))
+    db.add(LoginSession(token_hash=hashlib.sha256(token.encode()).hexdigest(), user_id=user.id, created_at=t, last_seen_at=t, halfway=halfway))
+    if halfway:
+        return token
     audit.record(db, user.tenant_id, user.id, "session.opened", "user", user.id, None, how=how)
     return token
 
@@ -50,17 +54,55 @@ def sign_in(db: Session, login: str, password: str) -> str | None:
     ok = _matches(password[:1000], user.password_hash if user else None)
     if user is None:
         return None
-    t = clock.now()
-    if user.locked_until and user.locked_until > t or not user.active:
+    database.scope(db, user.tenant_id)
+    if _locked(user) or not user.active:
         return None
     if not ok:
-        user.failed_logins += 1
-        if user.failed_logins >= MAX_FAILURES:
-            user.failed_logins, user.locked_until = 0, t + LOCK
-            audit.record(db, user.tenant_id, user.id, "session.locked", "user", user.id)
+        _failed(db, user)
         return None
+    if user.second_step:  # wrong codes keep counting, so the password alone never resets the lock
+        return open_session(db, user, "password", halfway=True)
     user.failed_logins, user.locked_until = 0, None
     return open_session(db, user, "password")
+
+
+def _locked(user: User) -> bool:
+    return bool(user.locked_until and user.locked_until > clock.now())
+
+
+def _failed(db: Session, user: User) -> None:
+    user.failed_logins += 1
+    if user.failed_logins >= MAX_FAILURES:
+        user.failed_logins, user.locked_until = 0, clock.now() + LOCK
+        audit.record(db, user.tenant_id, user.id, "session.locked", "user", user.id)
+
+
+HALFWAY = timedelta(minutes=5)
+
+
+def halfway(db: Session, token: str | None) -> User | None:
+    """The person whose password was right and whose code is still to come."""
+    s = _find(db, token) if token else None
+    if s is None or not s.halfway or s.ended_at or clock.now() - s.created_at > HALFWAY:
+        return None
+    user = db.get(User, s.user_id)
+    if user is None or not user.active or _locked(user):
+        return None
+    database.scope(db, user.tenant_id)
+    return user
+
+
+def finish_sign_in(db: Session, token: str, code: str) -> str | None:
+    """A right code ends the halfway session and opens a real one under a new token."""
+    user = halfway(db, token)
+    if user is None:
+        return None
+    if not second.check(db, user, code):
+        _failed(db, user)
+        return None
+    sign_out(db, token)
+    user.failed_logins, user.locked_until = 0, None
+    return open_session(db, user, "password and code")
 
 
 def _find(db: Session, token: str) -> LoginSession | None:
@@ -70,11 +112,12 @@ def _find(db: Session, token: str) -> LoginSession | None:
 def current_user(db: Session, token: str | None) -> User | None:
     s = _find(db, token) if token else None
     t = clock.now()
-    if s is None or s.ended_at or t - s.last_seen_at > IDLE or t - s.created_at > ABSOLUTE:
+    if s is None or s.halfway or s.ended_at or t - s.last_seen_at > IDLE or t - s.created_at > ABSOLUTE:
         return None
     user = db.get(User, s.user_id)
     if user is None or not user.active:
         return None
+    database.scope(db, user.tenant_id)
     if t - s.last_seen_at > TOUCH:  # not on every page: a write for each view would make readers queue
         s.last_seen_at = t
     return user

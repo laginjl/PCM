@@ -12,8 +12,10 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoes
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from starlette import concurrency
+from starlette.datastructures import UploadFile
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
+from starlette.routing import Match, Route
 
 from .. import clock
 from .. import db as database
@@ -32,6 +34,8 @@ from ..services import (
     changes,
     compute,
     intelligence,
+    notes,
+    second,
     setup,
 )
 from ..services.errors import Forbidden, RuleError
@@ -52,6 +56,8 @@ OK = {
     "access": "Access updated.",
     "named": "Saved. The change is in the record.",
     "password": "Your new password is saved.",
+    "phone": "The second step is cleared. The person sets it up again at the next sign in.",
+    "imported": "The figures are recorded. The quality head will check them against the source.",
 }
 TRUST = {1: "From the system", 2: "Checked", 3: "Not checked yet", 4: "Statement only"}
 env = Environment(loader=FileSystemLoader(HERE / "templates"), autoescape=select_autoescape(), undefined=StrictUndefined,
@@ -74,6 +80,8 @@ class Ctx:
         self.db, self.request, self.user_or_none, self.form = db, request, user, form
         self.period = clock.review_period()
         self.token: str | None = None
+        self.file: tuple[str, bytes] | None = None
+        self.refused: dict | None = None
 
     @property
     def user(self) -> User:
@@ -133,19 +141,19 @@ RESULTS = "scores.view"
 # One place for each question a person comes with. (key, name, first page, other addresses it covers, tabs)
 SECTIONS: list[tuple[str, str, tuple[str, ...], list[tuple[str, str, str | None]]]] = [
     ("overview", "Overview", ("/", "/command"), []),
-    ("performance", "Performance", ("/performance", "/organisation", "/unit", "/score", "/kpi", "/compare"),
+    ("performance", "Performance", ("/performance", "/organisation", "/unit", "/score", "/kpi", "/compare", "/report"),
      [("/performance", "Results", RESULTS), ("/compare", "Compare", "league.view")]),
     ("attention", "Attention", ("/attention", "/item", "/gate", "/event", "/changes", "/change"),
      [("/attention", "To act on", RESULTS), ("/gate", "Critical events", None), ("/changes", "Decisions", RESULTS)]),
     ("actions", "Actions", ("/care",), [("/care", "Actions", RESULTS)]),
     ("evidence", "Evidence", ("/evidence", "/registry", "/audit"),
-     [("/evidence", "Figures", None), ("/registry", "Indicators", RESULTS), ("/audit", "Audit history", "audit.view")]),
+     [("/evidence", "Figures", None), ("/registry", "Indicators", RESULTS), ("/audit/sample", "Figures to audit", "audit.view"), ("/audit", "Audit history", "audit.view")]),
     ("admin", "Administration", ("/admin", "/people", "/rules"),
      [("/admin", "Setup", "setup"), ("/admin/units", "Organisation", "setup"), ("/people", "People", "people"), ("/admin/indicators", "Indicators", "admin"),
       ("/admin/licences", "Licences", "admin"), ("/rules", "Rules", "admin"), ("/admin/system", "System", "system.view")]),
 ]
 # Pages that belong under a tab with another address.
-UNDER = {"/unit": "/performance", "/kpi": "/performance", "/score": "/performance", "/item": "/attention", "/event": "/gate", "/change": "/changes"}
+UNDER = {"/unit": "/performance", "/kpi": "/performance", "/score": "/performance", "/report": "/performance", "/item": "/attention", "/event": "/gate", "/change": "/changes"}
 SETUP = {"group_ceo", "group_quality", "hospital_director", "auditor"}
 STAFF_NAMES = {"overview": "Today", "evidence": "Figures", "attention": "Incidents"}
 
@@ -197,29 +205,80 @@ def same_origin(request: Request) -> bool:
     return urlsplit(src).netloc == request.headers.get("host", "")
 
 
+MAX_POST = 3_000_000
+NOTES = {"title", "description", "note", "reason", "explanation", "decision", "reference", "correction", "action", "expected"}  # what people write in their own words
+SECRET = {"old", "new", "again", "password", "code"}
+OPEN = {"/password", "/signout", "/second-step"}  # reachable before the account is complete
+PAGES: list[Route] = []  # filled by create_app
+
+
+def check_notes(ctx: Ctx) -> None:
+    """A reminder, not a wall: the person may send the same words again, because a case number can look like a phone number."""
+    if ctx.form.get("read_warning") == "yes" or ctx.form.get("kind") == "licence":
+        return
+    for k in NOTES & ctx.form.keys():
+        if what := notes.found(ctx.form[k]):
+            raise Warned(f"Your text seems to hold {what}. Take out anything that points to one person. If it is something else, such as a case reference, send it again.")
+
+
+class Warned(RuleError):
+    pass
+
+
+def again(ctx: Ctx, why: RuleError) -> Response:
+    """The page the form came from, with the reason on top. Its script puts back what was typed, so nothing has to be written twice."""
+    came = urlsplit(ctx.request.headers.get("referer", ""))
+    if came.netloc == ctx.request.headers.get("host"):
+        scope = {**ctx.request.scope, "method": "GET", "path": came.path, "raw_path": came.path.encode(), "query_string": came.query.encode()}
+        page = next((r for r in PAGES if "GET" in (r.methods or ()) and r.matches(scope)[0] == Match.FULL), None)
+        if page is not None:
+            values = {k: v for k, v in ctx.form.items() if k not in SECRET} | ({"read_warning": "yes"} if isinstance(why, Warned) else {})
+            back = Ctx(ctx.db, Request({**scope, **page.matches(scope)[1]}), ctx.user_or_none, {})
+            back.token, back.refused = ctx.token, {"why": str(why), "action": ctx.request.url.path, "from": came.path + ("?" + came.query if came.query else ""), "values": values}
+            try:
+                r = page.endpoint.page(back)  # type: ignore[attr-defined]
+                if r.status_code == 200:
+                    r.status_code = 400
+                    return r
+            except (Missing, Forbidden, RuleError):
+                pass
+    return ctx.render("message.html", 400, title="Not recorded", text=str(why))
+
+
 def view(fn: Callable[[Ctx], Response], public: bool = False):
     """One transaction for each request: it commits only when the view succeeds."""
     async def endpoint(request: Request) -> Response:
         form: dict[str, str] = {}
+        file = None
         if request.method == "POST":
             if not same_origin(request):
                 return headers(HTMLResponse("This request did not come from PrecisionGate.", 403))
-            form = {k: v for k, v in (await request.form(max_files=0, max_fields=200)).items() if isinstance(v, str)}
-        return headers(await concurrency.run_in_threadpool(handle, request, form))
+            size = request.headers.get("content-length", "")
+            if not size.isdigit() or int(size) > MAX_POST:
+                return fault(413, "Too large", "This is more than PrecisionGate accepts at once.")
+            sent = await request.form(max_files=1, max_fields=200)
+            form = {k: v for k, v in sent.items() if isinstance(v, str)}
+            for v in sent.values():
+                if isinstance(v, UploadFile):
+                    file = (v.filename or "", await v.read())
+        return headers(await concurrency.run_in_threadpool(handle, request, form, file))
 
-    def handle(request: Request, form: dict[str, str]) -> Response:
+    def handle(request: Request, form: dict[str, str], file: tuple[str, bytes] | None) -> Response:
         with database.session() as db:
             token = request.cookies.get(COOKIE)
             user = auth.current_user(db, token)
             ctx = Ctx(db, request, user, form)
-            ctx.token = token
+            ctx.token, ctx.file = token, file
             if user is None and not public:
                 return RedirectResponse("/signin", 303)
             if user is not None and user.must_change and not auth.demo_mode() and request.url.path not in ("/password", "/signout"):
                 return RedirectResponse("/password", 303)
+            if user is not None and not user.must_change and not user.second_step and not auth.demo_mode() and second.required(user) and request.url.path not in OPEN:
+                return RedirectResponse("/second-step", 303)
             try:
                 if user is not None:
                     db.commit()  # keeps the session alive even when the action itself is refused
+                check_notes(ctx)
                 r = fn(ctx)
                 db.commit()
                 return r
@@ -231,7 +290,8 @@ def view(fn: Callable[[Ctx], Response], public: bool = False):
                 return ctx.render("message.html", 403, title="Not allowed", text=str(e))
             except RuleError as e:
                 db.rollback()
-                return ctx.render("message.html", 400, title="Not recorded", text=str(e))
+                return again(ctx, e)
+    endpoint.page = fn  # type: ignore[attr-defined]
     return endpoint
 
 
@@ -251,6 +311,11 @@ async def crashed(request: Request, exc: Exception) -> Response:
 async def refused(_: Request, exc: Exception) -> Response:
     code = getattr(exc, "status_code", 400)
     return fault(code, "Not found" if code == 404 else "Not possible", "There is nothing at this address." if code == 404 else "PrecisionGate could not read this request.")
+
+
+def set_cookie(c: Ctx, r: Response, token: str) -> Response:
+    r.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=c.request.url.scheme == "https", path="/")
+    return r
 
 
 def go(path: str, ok: str = "") -> Response:
@@ -274,3 +339,43 @@ def card(c: Ctx, u: Unit, j: Judgement, view_name: str) -> dict:
 
 def place(u: Unit) -> str:
     return u.name if u.parent is None or u.level == "hospital" else f"{u.name}, {u.parent.name}"
+
+
+def pick_view(c: Ctx) -> str:
+    return "management" if c.query.get("view") == "management" else "league"
+
+
+def pick_period(c: Ctx) -> str:
+    p = c.query.get("cycle", c.period)
+    known = c.db.scalars(select(Judgement.period).where(Judgement.tenant_id == c.user.tenant_id).distinct()).all()
+    return p if p in known else c.period
+
+
+def weakest_first(rows: list[dict]) -> list[dict]:
+    """The Charter's order turned round: a breach first, then the lowest grade. A withheld grade comes before a known one."""
+    return sorted(rows, key=lambda x: (not x["r"].gate.breaches, x["r"].grade.points if x["r"].grade else -1))
+
+
+MONTHS = 6
+
+
+def trends(c: Ctx, units: list[Unit], period: str, v: str) -> dict[int, tuple[list, frozenset[str]]]:
+    """The last months of each unit's grade, and the months in which its rules changed."""
+    past: dict[int, list[Judgement]] = {}
+    for j in c.db.scalars(select(Judgement).where(Judgement.unit_id.in_([u.id for u in units]), Judgement.current, Judgement.period <= period,
+                                                  Judgement.period > clock.shift(period, -MONTHS)).options(selectinload(Judgement.scores)).order_by(Judgement.period)):
+        past.setdefault(j.unit_id, []).append(j)
+    return {uid: ([(j.period, s.grade, s.band_low, s.band_high) for j in js for s in j.scores if s.view == v], rule_breaks(js, v)) for uid, js in past.items()}
+
+
+def rule_breaks(past, v: str) -> frozenset[str]:
+    """Months in which the frame, the weights, the standards or the set of indicators differ from the month before (Article 22)."""
+    out, last = set(), None
+    for j in past:
+        s = next(x for x in j.scores if x.view == v)
+        rules = (j.frame_id, sorted(s.weights.items()), sorted((i["key"], i.get("standard_id")) for i in s.inputs.get("items", [])),
+                 sorted((i["unit_id"], i["activity"], i["adjustment"]) for i in s.inputs.get("children", [])))
+        if last is not None and rules != last:
+            out.add(j.period)
+        last = rules
+    return frozenset(out)

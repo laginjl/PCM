@@ -1,4 +1,4 @@
-// Runs the PrecisionGate server code in the browser. Messages in: {id, method, path, body, referer}.
+// Runs the PrecisionGate server code in the browser. Messages in: {id, method, path, body, type, referer}.
 import { loadPyodide } from './py/pyodide.mjs';
 const base = new URL('./', self.location.href).href;
 const files = ['libraries.json', 'app.json', 'demo.json', 'python.json'];
@@ -28,27 +28,30 @@ async def direct(fn, *a, **k):  # a browser has no threads to hand work to
 starlette.concurrency.run_in_threadpool = direct
 from precisiongate.web.app import app
 cookie = ''
-async def call(method, target, body, referer):
+async def call(method, target, body, kind, referer):
     global cookie
     path, _, query = target.partition('?')
     head = [(b'host', b'demo'), (b'origin', b'http://demo'), (b'referer', ('http://demo' + referer).encode()), (b'cookie', cookie.encode())]
+    data = body.encode() if isinstance(body, str) else bytes(body.to_py())
     if method == 'POST':
-        head.append((b'content-type', b'application/x-www-form-urlencoded'))
-    out = {'status': 500, 'location': '', 'body': b''}
+        head += [(b'content-type', kind.encode()), (b'content-length', str(len(data)).encode())]
+    out = {'status': 500, 'location': '', 'type': '', 'file': '', 'body': b''}
     async def receive():
-        return {'type': 'http.request', 'body': body.encode(), 'more_body': False}
+        return {'type': 'http.request', 'body': data, 'more_body': False}
     async def send(m):
         global cookie
         if m['type'] == 'http.response.start':
             out['status'] = m['status']
             for k, v in m['headers']:
                 if k == b'location': out['location'] = v.decode()
+                if k == b'content-type': out['type'] = v.decode()
+                if k == b'content-disposition': out['file'] = v.decode().split('"')[1]
                 if k == b'set-cookie': cookie = v.decode().split(';')[0]
         else:
             out['body'] += m.get('body', b'')
     await app({'type': 'http', 'asgi': {'version': '3.0'}, 'http_version': '1.1', 'method': method, 'scheme': 'http', 'path': path, 'raw_path': path.encode(),
                'query_string': query.encode(), 'root_path': '', 'headers': head, 'server': ('demo', 80), 'client': ('browser', 0)}, receive, send)
-    return [out['status'], out['location'], out['body'].decode()]
+    return [out['status'], out['location'], out['type'], out['file'], out['body'] if out['file'] else out['body'].decode()]
 `;
 let call, loaded = 0;
 // A download that stalls for 30 seconds or breaks is tried again, twice.
@@ -89,11 +92,12 @@ const ready = (async () => {
 let queue = ready;
 onmessage = ({ data: m }) => {
   queue = queue.then(async () => {
-    let { method, path, body, referer } = m;
+    let { method, path, body, referer, type = 'application/x-www-form-urlencoded' } = m;
     try {
       for (let i = 0; i < 5; i++) {
-        const p = await call(method, path, body || '', referer || '/');
-        const [status, location, html] = p.toJs(); p.destroy();
+        const p = await call(method, path, body || '', type, referer || '/');
+        const [status, location, kind, file, html] = p.toJs(); p.destroy();
+        if (file) { postMessage({ id: m.id, status, file, type: kind, data: html }); return; }
         if (status !== 303) { postMessage({ id: m.id, status, html, path, method }); return; }
         [method, path, body] = ['GET', location, ''];
       }

@@ -14,6 +14,7 @@
 | OQ 08 | Pilot site and protocol | Product Owner | Approved 2026-12-23: one emergency department in shadow mode. Site and protocol open |
 | OQ 09 | Legal review, Article 32 | Health data lawyer | Before any real data |
 | OQ 10 | Authority readings AS 09 to AS 12 | Product Owner | Closed 2026-12-23: approved as built |
+| OQ 12 | Who records the findings of verification audits | Product Owner | The internal auditor. Asked 2026-12-23 |
 | OQ 11 | Ownership of PCM between the author and the company | Product Owner with a lawyer | Settle before the first commercial agreement |
 
 ## Companion documents needed before a pilot
@@ -30,5 +31,5 @@ Indicator catalogue, standards, Critical Requirements, weights, attention policy
 | R 04 | Grade used for blame or pay | High | Shadow mode, staff see no scores |
 | R 05 | No proof of benefit | High | Registered pilot with outside outcomes |
 | R 06 | Vendors refuse connections | High | Files must be enough |
-| R 07 | Personal data typed into notes | Medium | Guidance now, automatic check planned |
+| R 07 | Personal data typed into notes | Medium | Guidance and an automatic check for numbers and email addresses. Names are not found |
 | R 09 | Scope too large | High | Stages with gates |

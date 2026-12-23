@@ -8,3 +8,7 @@ requires-python = ">=3.11"
 pythonpath = ["."]
 testpaths = ["tests", "tests_pg"]
 filterwarnings = ["ignore::DeprecationWarning"]
+
+[[tool.mypy.overrides]]
+module = ["openpyxl.*", "segno.*"]
+ignore_missing_imports = true

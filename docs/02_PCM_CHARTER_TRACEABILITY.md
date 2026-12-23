@@ -7,10 +7,10 @@ Tested means automated checks cover it. It does not mean PCM is validated.
 | Article | Subject | Software requirement | Status | Where | Main checks |
 |---|---|---|---|---|---|
 | 1 | Definition | The software conforms to the Charter | Implemented | docs/01, whole package | whole suite |
-| 2 | Accreditation and law | Reuse existing evidence, never collect twice, record conflicts | Partly implemented | services/evidence.py ingest | `test_import_is_idempotent_and_never_replaces_a_person` |
+| 2 | Accreditation and law | Reuse existing evidence, never collect twice, record conflicts | Partly implemented | services/evidence.py ingest, services/importing.py. No live connection | `test_import_is_idempotent_and_never_replaces_a_person` |
 | 3 | Status of PCM | Never presented as validated | Implemented | web/templates/base.html banner, frames.status | manual review |
 | 4 | Commitments | Every result traces to evidence, rule and person | Tested | services/compute.py rebuild, services/audit.py | `test_every_stored_score_can_be_rebuilt_and_a_change_shows` |
-| 5 | Burden | Reporting time measured before and after a pilot | Partly implemented | short entry form only, timing not built | none |
+| 5 | Burden | Reporting time measured before and after a pilot | Partly implemented | Evidence.seconds measures each entry, shown only for three people or more. The comparison before and after needs a pilot | `tests_pg/test_more.py` |
 | 6 | Hierarchy | One tree, one owning unit for each KPI, overlays never rescore | Partly implemented | models.Unit, services/setup.py, web/admin.py. No overlays | `test_roll_up`, `test_a_new_department_starts_complete_and_only_next_cycle` |
 | 7 | Five pillars | Fixed set of five | Tested | domain/frame.py PILLARS | `test_weights` |
 | 8 | Two parts of Safety | Gate apart from Safety Performance, late response is the breach | Tested | services/gate.py, services/events.py | `test_gate_follows_the_clock`, `test_a_lapsed_licence_is_a_breach` |
@@ -31,13 +31,13 @@ Tested means automated checks cover it. It does not mean PCM is validated.
 | 23 | Authority | Powers of each role | Tested | services/access.py | `test_nobody_approves_their_own_and_only_the_named_role_decides`, `test_staff_never_see_a_score` |
 | 24 | Separate duties | Four named people, no self approval | Tested | models.Kpi, services/changes.py | `test_only_the_assigned_person_and_open_periods` |
 | 25 | Change control | Request, approval, reason, next cycle | Tested | services/changes.py | `test_approved_weights_apply_from_the_next_cycle_to_the_management_view_only` |
-| 26 | Gaming | Locked history, audits, cross checks, anomaly alerts | Partly implemented | services/audit.py, migration 0002. Random audits and alerts not built | `test_audit_chain_shows_edits_and_removals` |
+| 26 | Gaming | Locked history, audits, cross checks, anomaly alerts | Partly implemented | services/audit.py, services/sampling.py, migration 0002. Figures to audit are drawn. Findings cannot be recorded yet, see OQ 12 | `test_audit_chain_shows_edits_and_removals` |
 | 27 | Just culture | Reports never lower a result, no ranking of staff | Tested | domain/ggb.py standing_key | `test_reporting_an_open_event_never_changes_standing` |
 | 28 | Governance intelligence | Each item states change, evidence, owner, deadline, decision | Tested | services/intelligence.py | `test_attention_puts_breaches_first_and_changes_no_score` |
 | 29 | CARE | Closes only on a confirmed signal, late actions escalate | Tested | services/intelligence.py measure_again | `test_care_closes_only_on_measurement` |
 | 30 | AI | Suggest only | Planned | no AI component exists | none |
 | 31 | Certification | None before the Standards Board | Not software | no such feature | none |
-| 32 | Personal data | Case reference only, access by role | Partly implemented | Observation.case_ref, services/access.py. Legal review open | `test_scope_stops_at_the_hospital`, `test_another_organisation_is_invisible` |
+| 32 | Personal data | Case reference only, access by role | Partly implemented | Observation.case_ref, services/access.py, services/notes.py, migration 0005. Legal review open | `test_scope_stops_at_the_hospital`, `test_another_organisation_is_invisible` |
 | 33 | Pilot | Registered protocol, shadow mode | Not software | protocol to be written in stage 2 | none |
 | 34 | Amendment | By the Standards Board | Not software | none | none |
 | 35 | Companion documents | Written and subordinate to the Charter | Not software | docs/17 | none |

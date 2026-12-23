@@ -266,11 +266,12 @@ ABILITIES = [
     ("Decisions and change control", "Working", "A second person approves, and a change counts from the next cycle."),
     ("Improvement actions", "Working", "An action closes only when a later figure proves it."),
     ("Setting up hospitals and people", "Working", "Without help from a developer."),
-    ("Audit history", "Working", "Sealed record by record. The newest seal is not yet kept outside the system."),
-    ("Sign in", "Partly", "Passwords and lock out work. A second step at sign in is planned."),
-    ("Review pack for meetings", "Planned", ""),
-    ("Import from Excel and hospital systems", "Planned", "Figures are entered by hand today."),
-    ("Verification audits", "Planned", ""),
+    ("Audit history", "Working", "Sealed record by record. An operator keeps a copy of the newest seal outside the system."),
+    ("Sign in", "Working", "Password, and a code from a phone for everyone who sees results. The demonstration skips both."),
+    ("Monthly report for meetings", "Working", "Opened from any result and ready to print."),
+    ("Figures from Excel", "Working", "Every row is checked and shown before it is saved. The quality head still checks each figure."),
+    ("Verification audits", "Partly", "The random draw works. Findings are not recorded here yet."),
+    ("Direct links to hospital systems", "Planned", "Each one needs a hospital and its supplier."),
     ("Comparison between groups of patients", "Planned", "The adjustment method needs a statistician first."),
     ("Email and phone notifications", "Planned", ""),
     ("AI assistance", "Planned", "Last, after everything else is stable. It will only suggest."),
@@ -319,6 +320,9 @@ def people_change(c: Ctx) -> Response:
         raise Missing
     if do == "reset":
         return c.render("person_added.html", person=u, password=setup.reset_password(c.db, c.user, u))
+    if do == "phone":
+        setup.reset_second_step(c.db, c.user, u)
+        return go("/people", "phone")
     access.grant(c.db, c.user, u, f.get("role", ""), c.unit(f.get("unit")))
     return go("/people", "access")
 

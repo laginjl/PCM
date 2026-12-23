@@ -58,6 +58,27 @@
       requestAnimationFrame(step);
     });
   };
-  fitted(); count(); document.addEventListener('pg:page', () => { dirty = false; fitted(); count(); });
+  // A refused form comes back with everything that was typed in it. Nothing is kept in the browser.
+  const refill = () => {
+    const box = document.querySelector('[data-refused]'); if (!box) return;
+    const r = JSON.parse(box.dataset.refused), named = (f, k) => [...f.elements].filter(i => i.name === k);
+    if (!document.documentElement.dataset.demo) history.replaceState(history.state, '', r.from);
+    const f = [...document.forms].filter(f => f.method === 'post' && (f.getAttribute('action') || r.from).split('?')[0] === r.action)
+      .find(f => [...f.elements].every(i => i.type !== 'hidden' || !(i.name in r.values) || i.name === 'opened' || i.value === r.values[i.name])
+        && Object.keys(r.values).every(k => k === 'read_warning' || named(f, k).some(i => i.type !== 'submit' || i.value === r.values[k])));
+    if (!f) { box.focus(); return; }
+    for (let d = f.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+    for (const i of f.elements) {
+      if (!i.name || i.type === 'submit' || i.type === 'file') continue;
+      if (i.type === 'checkbox' || i.type === 'radio') i.checked = r.values[i.name] === i.value; else if (i.name in r.values) i.value = r.values[i.name];
+    }
+    if (r.values.read_warning) { const h = document.createElement('input'); h.type = 'hidden'; h.name = 'read_warning'; h.value = 'yes'; f.append(h); }
+    f.querySelectorAll('[data-kind]').forEach(s => s.dispatchEvent(new Event('change')));
+    f.prepend(box); dirty = true; box.focus();
+  };
+  // Printing is offered only where the browser allows it.
+  const printing = () => document.querySelectorAll('[data-print]').forEach(b => { b.hidden = self !== top || !!document.documentElement.dataset.demo; b.onclick = () => print(); if (b.nextElementSibling) b.nextElementSibling.hidden = !b.hidden; });
+  const arrive = () => { dirty = false; fitted(); count(); printing(); refill(); };
+  arrive(); document.addEventListener('pg:page', arrive);
   addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 })();

@@ -30,6 +30,10 @@ def _key() -> bytes:
     raise RuntimeError("PG_AUDIT_KEY (32 characters or more) must be set")
 
 
+def check_key() -> None:
+    _key()
+
+
 def _seal(e: AuditEvent) -> str:
     body = json.dumps([e.tenant_id, e.at.isoformat(), e.user_id, e.action, e.subject, e.subject_id, e.unit_id,
                        e.detail, e.previous], sort_keys=True, separators=(",", ":"))

@@ -8,6 +8,7 @@ import calendar
 import os
 from datetime import UTC, date, datetime, timedelta
 
+EPOCH = datetime(1970, 1, 1)
 LOCAL_OFFSET = timedelta(hours=5, minutes=30)  # India; display only
 
 

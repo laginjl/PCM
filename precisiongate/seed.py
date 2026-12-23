@@ -19,22 +19,15 @@ from . import clock
 from . import db as database
 from .domain.frame import (
     CLINICAL,
-    CLINICAL_SUPPORT,
-    CRITICAL_CARE,
     EXPERIENCE,
     FINANCE,
-    NON_CLINICAL,
     OPERATIONS,
     SAFETY,
-    WARD,
-    Frame,
 )
 from .models import (
-    AttentionPolicy,
     CareAction,
     CriticalRequirement,
     Evidence,
-    FrameVersion,
     GiItem,
     Indicator,
     Judgement,
@@ -46,9 +39,8 @@ from .models import (
     Tenant,
     Unit,
     User,
-    WeightSet,
 )
-from .services import changes, cycle, events, evidence, intelligence, judging
+from .services import changes, cycle, events, evidence, intelligence, judging, starter
 
 FIRST, LAST = "2025-07", "2026-11"
 DEMO_NOW = "2026-12-22T10:00:00"
@@ -109,23 +101,21 @@ SPECS = {
 }
 FROM_SYSTEM = {"RET72", "SMR", "CRIT", "SAMPLE", "D2D", "TAT", "CLAIM", "COST", "BILL"}
 
-# template: (unit type, weights C S O F E, not applicable, indicators, held out indicators)
+# kind of department: (indicators, held out indicators). Their types and weights come from services/starter.py
 TEMPLATES = {
-    "Emergency": (CRITICAL_CARE, (30, 35, 15, 10, 10), (), [("ABX", CLINICAL), ("D2B", CLINICAL), ("HH", SAFETY), ("MED", SAFETY),
+    "Emergency": ([("ABX", CLINICAL), ("D2B", CLINICAL), ("HH", SAFETY), ("MED", SAFETY),
                   ("D2D", OPERATIONS), ("COST", FINANCE), ("PSAT", EXPERIENCE), ("STAFF", EXPERIENCE)], [("RET72", CLINICAL)]),
-    "Intensive Care": (CRITICAL_CARE, (30, 35, 15, 10, 10), (), [("SMR", CLINICAL), ("VTE", CLINICAL), ("HH", SAFETY), ("CLABSI", SAFETY),
+    "Intensive Care": ([("SMR", CLINICAL), ("VTE", CLINICAL), ("HH", SAFETY), ("CLABSI", SAFETY),
                        ("BED", OPERATIONS), ("COST", FINANCE), ("STAFF", EXPERIENCE)], [("WAIT", EXPERIENCE)]),
-    "Operating Theatres": (CRITICAL_CARE, (25, 35, 20, 10, 10), (), [("REOP", CLINICAL), ("CHECK", SAFETY), ("HH", SAFETY), ("OTST", OPERATIONS),
+    "Operating Theatres": ([("REOP", CLINICAL), ("CHECK", SAFETY), ("HH", SAFETY), ("OTST", OPERATIONS),
                            ("COST", FINANCE), ("STAFF", EXPERIENCE)], []),
-    "Internal Medicine": (WARD, (30, 30, 20, 10, 10), (), [("VTE", CLINICAL), ("FALL", SAFETY), ("MED", SAFETY), ("HH", SAFETY), ("BED", OPERATIONS),
+    "Internal Medicine": ([("VTE", CLINICAL), ("FALL", SAFETY), ("MED", SAFETY), ("HH", SAFETY), ("BED", OPERATIONS),
                           ("BILL", FINANCE), ("PSAT", EXPERIENCE)], [("WAIT", EXPERIENCE)]),
-    "Laboratory": (CLINICAL_SUPPORT, (25, 25, 30, 10, 10), (), [("CRIT", CLINICAL), ("SAMPLE", SAFETY), ("TAT", OPERATIONS), ("COST", FINANCE),
+    "Laboratory": ([("CRIT", CLINICAL), ("SAMPLE", SAFETY), ("TAT", OPERATIONS), ("COST", FINANCE),
                    ("STAFF", EXPERIENCE)], []),
-    "Billing and Claims": (NON_CLINICAL, (0, 15, 35, 35, 15), (CLINICAL,), [("DRILL", SAFETY), ("BILL", OPERATIONS), ("CLAIM", FINANCE),
+    "Billing and Claims": ([("DRILL", SAFETY), ("BILL", OPERATIONS), ("CLAIM", FINANCE),
                            ("QUERY", EXPERIENCE)], []),
 }
-PARENTS = {"hospital_corporate": (30, 30, 15, 15, 10), "hospital_trust": (30, 30, 15, 10, 15), "hospital_government": (32, 32, 16, 8, 12),
-           "group": (30, 30, 15, 12.5, 12.5)}
 HOSPITALS = [("Nirvaha City Hospital", "hospital_corporate", "city", 1.0), ("Nirvaha Riverside Hospital", "hospital_trust", "riverside", 0.7),
              ("Nirvaha Teaching Hospital", "hospital_government", "teaching", 1.4)]
 ACTIVITY = {"Emergency": 700, "Intensive Care": 620, "Operating Theatres": 500, "Internal Medicine": 1500, "Laboratory": 400, "Billing and Claims": 200}
@@ -175,6 +165,7 @@ def seed(s: Session, first: str = FIRST, last: str = LAST) -> Tenant:
     t = Tenant(name="Nirvaha Health Network", synthetic=True)
     s.add(t)
     s.flush()
+    database.scope(s, t.id)
     start = date(2025, 4, 1)
     who: dict[str, User] = {}
 
@@ -202,14 +193,7 @@ def seed(s: Session, first: str = FIRST, last: str = LAST) -> Tenant:
     person("auditor", "Internal auditor", "auditor", group)
     person("it", "System administrator", "it_admin", group)
 
-    frame = Frame()
-    s.add(FrameVersion(tenant_id=t.id, version=frame.version, status="provisional", constants=frame.to_dict(), fingerprint=frame.fingerprint(),
-                       effective_cycle=first, reason="First frame, from the provisional constants of PCM Version 2.", approved_by_id=who["board"].id))
-    s.add(AttentionPolicy(tenant_id=t.id, version="AP-1", status="provisional", rules=intelligence.DEFAULT_POLICY, effective_cycle=first))
-    order = (CLINICAL, SAFETY, OPERATIONS, FINANCE, EXPERIENCE)
-    for name, w in [*PARENTS.items(), *((n, v[1]) for n, v in TEMPLATES.items())]:
-        s.add(WeightSet(tenant_id=t.id, template=name, unit_type=TEMPLATES[name][0] if name in TEMPLATES else "group" if name == "group" else "hospital", weights={p: x / 100 for p, x in zip(order, w, strict=True)},
-                        not_applicable=list(TEMPLATES[name][2]) if name in TEMPLATES else [], effective_cycle=first))
+    starter.rules(s, t.id, first, who["board"])
     specs = {}
     for code, x in SPECS.items():
         specs[code] = MetricSpec(tenant_id=t.id, code=code, name=x[0], definition=x[1], kind=x[2], numerator=x[3], denominator=x[4], multiplier=x[5],
@@ -218,7 +202,7 @@ def seed(s: Session, first: str = FIRST, last: str = LAST) -> Tenant:
         s.add(specs[code])
     s.flush()
     inds: dict[tuple[str, str], Indicator] = {}
-    for tpl, (_, _, _, scored, held) in TEMPLATES.items():
+    for tpl, (scored, held) in TEMPLATES.items():
         for code, pillar in [*scored, *held]:
             i = Indicator(spec_id=specs[code].id, pillar=pillar, template=tpl, held_out=(code, pillar) in held,
                           relevance=f"Core indicator for {tpl}." if (code, pillar) in scored else "Watched for neglect. Never scored.")
@@ -246,8 +230,8 @@ def seed(s: Session, first: str = FIRST, last: str = LAST) -> Tenant:
         director = person(f"director.{key}", f"Hospital director, {short_name}", "hospital_director", h)
         quality = person(f"quality.{key}", f"Quality head, {short_name}", "quality_head", h)
         h.owner_id = director.id
-        for dept, (utype, _, _, scored, held) in TEMPLATES.items():
-            d = unit("department", dept, utype, dept, h, ACTIVITY[dept] * size)
+        for dept, (scored, held) in TEMPLATES.items():
+            d = unit("department", dept, starter.DEPARTMENTS[dept][0], dept, h, ACTIVITY[dept] * size)
             units[key, dept] = d
             short = dept.split()[0].lower()
             hod = person(f"hod.{short}.{key}", f"Head of {dept}, {short_name}", "hod", d)

@@ -187,6 +187,8 @@ Rows of nine record tables can be added but not changed or removed on PostgreSQL
 | content_hash | VARCHAR(64) | no |  |
 | supersedes_id | INTEGER | yes | evidence.id |
 | correction_reason | TEXT | yes |  |
+| seconds | INTEGER | yes |  |
+| import_id | INTEGER | yes | imports.id |
 
 ## frames
 
@@ -225,6 +227,20 @@ Rows of nine record tables can be added but not changed or removed on PostgreSQL
 | created_at | DATETIME | no |  |
 | status | VARCHAR(12) | no |  |
 | status_note | TEXT | no |  |
+
+## imports
+
+| Field | Type | Empty allowed | Points to |
+|---|---|---|---|
+| id | INTEGER | no |  |
+| tenant_id | INTEGER | no | tenants.id |
+| user_id | INTEGER | no | users.id |
+| period | VARCHAR(7) | no |  |
+| file_name | VARCHAR(160) | no |  |
+| file_hash | VARCHAR(64) | no |  |
+| read_at | DATETIME | no |  |
+| confirmed_at | DATETIME | yes |  |
+| rows | JSON | no |  |
 
 ## indicators
 
@@ -302,6 +318,7 @@ Rows of nine record tables can be added but not changed or removed on PostgreSQL
 | created_at | DATETIME | no |  |
 | last_seen_at | DATETIME | no |  |
 | ended_at | DATETIME | yes |  |
+| halfway | BOOLEAN | no |  |
 
 ## metric_specs
 
@@ -459,6 +476,10 @@ Rows of nine record tables can be added but not changed or removed on PostgreSQL
 | failed_logins | INTEGER | no |  |
 | locked_until | DATETIME | yes |  |
 | must_change | BOOLEAN | no |  |
+| second_key | VARCHAR(255) | yes |  |
+| second_step | BOOLEAN | no |  |
+| second_last | INTEGER | yes |  |
+| recovery | JSON | yes |  |
 
 ## validations
 

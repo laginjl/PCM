@@ -15,6 +15,10 @@ Earlier founder decisions are in `DECISIONS.md`. Where they differ from PCM Vers
 | D 11 | 2026-12-23 | Method closed by default, uncertainty always shown | Simple must not mislead, Articles 18 and 21 | Implemented |
 | D 12 | 2026-12-23 | Setup changes use the same change control as rules | Articles 24 and 25 | Implemented, authority readings AS 09 to AS 12 Approved 2026-12-23 |
 | D 17 | 2026-12-23 | Visual language of the December prototype on the new structure | Founder's feedback | Implemented |
+| D 18 | 2026-12-23 | Second step for every role that sees results, a choice for staff | Many staff share ward computers and have no work phone | Implemented |
+| D 19 | 2026-12-23 | An imported figure starts as tier 3 | A file typed by a person is manual entry, Article 10 | Implemented |
+| D 20 | 2026-12-23 | A warning about personal data can be confirmed once | A long case number can look like a phone number | Implemented |
+| D 21 | 2026-12-23 | Entry time shown only for three people or more | Article 27, no ranking of staff | Implemented |
 | D 08 | 2026-12-22 | No AI in stage 1 | Rules and audit must be stable first | Implemented |
 | D 09 | 2026-12-22 | Last seen time of a session is written at most once a minute | A write on every page made readers queue | Tested |
 | D 13 | 2026-12-23 | Contract an independent healthcare statistician | Article 18 | Approved, not yet appointed |

@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable
+import os
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import func, or_, select
@@ -13,7 +15,7 @@ from starlette.responses import Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from .. import clock
+from .. import clock, ops
 from ..domain import ggb, spc
 from ..domain.frame import PILLARS
 from ..models import (
@@ -52,10 +54,11 @@ from ..services import (
     setup,
 )
 from ..services.errors import Forbidden, RuleError
-from . import admin
+from . import account, admin, reports
 from .core import (
     COOKIE,
     HERE,
+    PAGES,
     Ctx,
     Missing,
     cards,
@@ -63,9 +66,15 @@ from .core import (
     env,
     go,
     opens,
+    pick_period,
+    pick_view,
     place,
     refused,
+    rule_breaks,
+    set_cookie,
+    trends,
     view,
+    weakest_first,
 )
 
 # ------------------------------------------------------------------- sign in
@@ -104,9 +113,7 @@ def signin(c: Ctx) -> Response:
         return c.render("signin.html", 401, groups=[], failed=True)
     if c.token:
         auth.sign_out(c.db, c.token)
-    r = go("/")
-    r.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=c.request.url.scheme == "https", path="/")
-    return r
+    return set_cookie(c, go("/signin/code" if auth.halfway(c.db, token) else "/"), token)
 
 
 def signout(c: Ctx) -> Response:
@@ -132,16 +139,6 @@ def password(c: Ctx) -> Response:
 
 
 # --------------------------------------------------------------------- reading
-
-def pick_view(c: Ctx) -> str:
-    return "management" if c.query.get("view") == "management" else "league"
-
-
-def pick_period(c: Ctx) -> str:
-    p = c.query.get("cycle", c.period)
-    known = c.db.scalars(select(Judgement.period).where(Judgement.tenant_id == c.user.tenant_id).distinct()).all()
-    return p if p in known else c.period
-
 
 def waiting(c: Ctx) -> dict:
     u = c.user
@@ -223,23 +220,6 @@ def headline(x: dict | None, n: int) -> str:
     return text[0].upper() + text[1:] + (". No critical requirement has failed." if not g.open_events else f", with {g.open_events} critical event{'s' if g.open_events > 1 else ''} being handled.")
 
 
-MONTHS = 6
-
-
-def trends(c: Ctx, units: list[Unit], period: str, v: str) -> dict[int, tuple[list, frozenset[str]]]:
-    """The last months of each unit's grade, and the months in which its rules changed."""
-    past: dict[int, list[Judgement]] = {}
-    for j in c.db.scalars(select(Judgement).where(Judgement.unit_id.in_([u.id for u in units]), Judgement.current, Judgement.period <= period,
-                                                  Judgement.period > clock.shift(period, -MONTHS)).options(selectinload(Judgement.scores)).order_by(Judgement.period)):
-        past.setdefault(j.unit_id, []).append(j)
-    return {uid: ([(j.period, s.grade, s.band_low, s.band_high) for j in js for s in j.scores if s.view == v], rule_breaks(js, v)) for uid, js in past.items()}
-
-
-def weakest_first(rows: list[dict]) -> list[dict]:
-    """The Charter's order turned round: a breach first, then the lowest grade. A withheld grade comes before a known one."""
-    return sorted(rows, key=lambda x: (not x["r"].gate.breaches, x["r"].grade.points if x["r"].grade else -1))
-
-
 def overview(c: Ctx) -> Response:
     if not opens(c.user, None):
         return go("/admin/system") if c.can("system.view") else c.render("message.html", 403, title="No access", text="Your access has ended. Ask the hospital director.")
@@ -309,19 +289,6 @@ def unit_page(c: Ctx) -> Response:
                     revisions=revisions, trail=trail, may_sign=judging.may_sign(c.user, x["j"]), may_decide=judging.may_decide(c.user, x["j"]))
 
 
-def rule_breaks(past, v: str) -> frozenset[str]:
-    """Months in which the frame, the weights, the standards or the set of indicators differ from the month before (Article 22)."""
-    out, last = set(), None
-    for j in past:
-        s = next(x for x in j.scores if x.view == v)
-        rules = (j.frame_id, sorted(s.weights.items()), sorted((i["key"], i.get("standard_id")) for i in s.inputs.get("items", [])),
-                 sorted((i["unit_id"], i["activity"], i["adjustment"]) for i in s.inputs.get("children", [])))
-        if last is not None and rules != last:
-            out.add(j.period)
-        last = rules
-    return frozenset(out)
-
-
 def judgement_sign(c: Ctx) -> Response:
     j = c.get(Judgement)
     judging.sign(c.db, c.user, j, c.form.get("explanation", ""), c.form.get("disagrees") == "yes")
@@ -367,31 +334,38 @@ def kpi_page(c: Ctx) -> Response:
 
 def evidence_page(c: Ctx) -> Response:
     enter, sent = entries(c)
-    rows, missing, total, q = [], [], 0, c.query.get("q", "").strip()
+    rows, missing, total, cost, q = [], [], 0, None, c.query.get("q", "").strip()
     if c.can("scores.view"):
         ids = {u.id for u in access.visible_units(c.user)}
         rows = [e for e in c.db.scalars(select(Evidence).where(Evidence.tenant_id == c.user.tenant_id, Evidence.period == c.period).options(
             selectinload(Evidence.validations), selectinload(Evidence.kpi).selectinload(Kpi.unit)).order_by(Evidence.id.desc())) if e.kpi.unit_id in ids]
         cyc = compute.Cycle(c.db, c.user.tenant_id, c.period)
         due = [k for k in cyc.kpis if k.unit_id in ids and k.id not in cyc.na]
+        cost = reports.entry_minutes(c, ids)
         total, missing = len(due), [k for k in due if k.id not in cyc.evidence]
     found = [e for e in rows if q.lower() in f"{e.kpi.unit.name} {e.kpi.indicator.spec.name} {e.source_system}".lower()]
     shown = found if c.query.get("all") else found[:25]
     return c.render("evidence.html", enter=enter, sent=sent, check=evidence.waiting(c.db, c.user), rows=shown, hidden=len(found) - len(shown), missing=missing, total=total,
-                    rows_all=total - len(missing), q=q)
+                    rows_all=total - len(missing), q=q, cost=cost, may_enter=c.can("evidence.enter"))
 
 
 def evidence_form(c: Ctx) -> Response:
     k = c.get(Kpi)
     if k.enterer_id != c.user.id:
         raise Forbidden("This indicator is assigned to another person.")
-    return c.render("evidence_form.html", k=k, sp=k.indicator.spec, old=evidence.newest(c.db, k, c.period))
+    return c.render("evidence_form.html", k=k, sp=k.indicator.spec, old=evidence.newest(c.db, k, c.period), opened=int(clock.now().timestamp()))
 
 
 def evidence_submit(c: Ctx) -> Response:
-    evidence.submit(c.db, c.user, c.get(Kpi), c.period, c.form, c.form.get("reference", ""), c.form.get("correction", ""))
+    evidence.submit(c.db, c.user, c.get(Kpi), c.period, c.form, c.form.get("reference", ""), c.form.get("correction", ""), seconds=time_taken(c.form.get("opened", "")))
     cycle.refresh(c.db, c.user.tenant_id, c.period, c.user.id)
     return go("/evidence", "entered")
+
+
+def time_taken(opened: str) -> int | None:
+    """Seconds between opening the form and sending it. A form left open for an hour says nothing about the work."""
+    took = int(clock.now().timestamp()) - int(opened) if opened.isascii() and opened.isdigit() and len(opened) < 12 else 0
+    return took if 0 < took <= 3600 else None
 
 
 def evidence_verify(c: Ctx) -> Response:
@@ -614,7 +588,7 @@ ROUTES: list[tuple[str, str, Callable]] = [
     ("GET", "/gate", gate_page), ("GET", "/event/new", event_form), ("POST", "/event/new", event_report), ("GET", "/event/{id:int}", event_page),
     ("POST", "/event/{id:int}", event_step), ("GET", "/attention", attention), ("GET", "/item/{id:int}", item_page), ("POST", "/item/{id:int}", item_step),
     ("GET", "/care", care_page), ("GET", "/care/{id:int}", care_one), ("POST", "/care/{id:int}", care_step), ("GET", "/compare", compare), ("GET", "/registry", registry),
-    ("GET", "/audit", audit_page), ("GET", "/search", search), *admin.ROUTES,
+    ("GET", "/audit", audit_page), ("GET", "/search", search), *admin.ROUTES, *reports.ROUTES, *account.ROUTES,
 ]
 
 
@@ -622,12 +596,21 @@ def static_version() -> str:
     return hashlib.sha256(b"".join(p.read_bytes() for p in sorted((HERE / "static").glob("*.[cj]s")))).hexdigest()[:10]
 
 
+@asynccontextmanager
+async def ready(_: Starlette) -> AsyncIterator[None]:
+    """Outside a demonstration the program will not start on a database that could show one group the rows of another."""
+    if os.environ.get("PG_ENV") not in ("demo", "test", "dev") and (why := ops.ready()):
+        raise RuntimeError(why[0])
+    yield
+
+
 def create_app() -> Starlette:
     env.globals["asset"] = static_version()
-    routes = [Route(p, view(fn), methods=[m]) for m, p, fn in ROUTES]
+    PAGES[:] = routes = [Route(p, view(fn), methods=[m]) for m, p, fn in ROUTES]
     routes += [Route("/signin", view(signin_page, public=True), methods=["GET"]), Route("/signin", view(signin, public=True), methods=["POST"]),
+               *(Route(p, view(fn, public=True), methods=[m]) for m, p, fn in account.PUBLIC),
                Route("/health", view(health, public=True), methods=["GET"])]
-    return Starlette(routes=[*routes, Mount("/static", StaticFiles(directory=HERE / "static"))],
+    return Starlette(lifespan=ready, routes=[*routes, Mount("/static", StaticFiles(directory=HERE / "static"))],
                      exception_handlers={HTTPException: refused, Exception: crashed})
 
 

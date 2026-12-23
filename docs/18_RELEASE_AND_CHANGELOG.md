@@ -2,6 +2,20 @@
 
 Nothing is Released.
 
+## Stage 2 part 2, 23 December 2026, Implemented and Tested, not released
+
+* Figures from Excel or CSV, with a prepared sheet and a check of every row before saving
+* Second step at sign in with spare codes
+* Hospital groups separated inside PostgreSQL
+* Monthly governance report for printing
+* Figures to audit, drawn each month
+* A refused form keeps what was typed
+* Warning when a note seems to hold personal data
+* Time of data entry measured
+* Guide for each role
+* Installation package, commands to start a group, to copy the seal and to check the history
+* Scoring formulas, signal rules and Charter authority unchanged
+
 ## Stage 2 part 1, 23 December 2026, Implemented and Tested, not released
 
 * New menu, a home for each role, and all screens redesigned. Old addresses still work

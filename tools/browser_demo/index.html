@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PrecisionGate working demo</title>
+<html lang="en" data-demo="yes"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PrecisionGate working demo</title>
 <meta name="claude:search" content="Working demonstration of PrecisionGate, a hospital governance platform built on Precision Care Management. Choose a person, from group chief executive to data entry staff, then see what needs attention, enter evidence, sign judgements, decide proposals, handle critical events, run improvement actions, and set up hospitals, departments and people for an invented three hospital group. Navy and white desktop application. Also known as the PCM software demo or Gate Grade Band demo.">
 <link rel="stylesheet" href="static/app.css">
 <style>:root{color-scheme:light}
@@ -65,7 +65,7 @@
   async function go(method, path, body = '', to = {}) {
     if (busy) { if (method === 'GET') next = [path, to]; return; } // the latest page asked for wins, as in any browser
     busy = true; $('busy').hidden = false; requestAnimationFrame(() => $('busy').classList.add('on'));
-    const m = await ask({ method, path, body, referer: here });
+    const m = await ask({ method, path, body, type: to.type, referer: here });
     clearTimeout(slow); busy = false; $('stuck').hidden = true; $('busy').classList.remove('on'); $('busy').hidden = true;
     if (m.error) { next = null; // the page stays as it was, with everything typed into it
       console.error(m.error); root.querySelector('.fault')?.remove();
@@ -87,14 +87,27 @@
     document.dispatchEvent(new Event('pg:page')); scrollTo(0, to.pop?.y || 0); root.querySelector('[autofocus]')?.focus();
     if (next) { const [p, how] = next; next = null; go('GET', p, '', how); }
   }
+  // A file made by the program goes to the visitor through the page that hosts this demo.
+  async function save(a, path) {
+    if (busy) return;
+    const say = text => { const s = root.querySelector('[data-saved]'); if (s) s.textContent = text; };
+    busy = true; const m = await ask({ method: 'GET', path, referer: here }); clearTimeout(slow); busy = false; $('stuck').hidden = true;
+    if (m.error || !m.file) { say('The sheet could not be made. Please try again.'); return; }
+    const downloads = await window.claude?.use('downloads');
+    if (!downloads) { say('Downloads are not available where this demo is open. They work in the installed product.'); return; }
+    try { await downloads.save({ filename: m.file, data: new Blob([m.data], { type: m.type }) }); say('Saved. Fill in the blue cells, then bring the file back.'); } catch { say('The download was not completed.'); }
+  }
   addEventListener('popstate', ({ state }) => { if (live && state?.path) go('GET', state.path, '', { pop: state }); });
   document.addEventListener('click', e => {
     const a = e.target.closest('a[href]'); if (!a) return; const h = a.getAttribute('href');
+    if (a.dataset.save !== undefined) { e.preventDefault(); save(a, h); return; }
     if (h.startsWith('#')) { e.preventDefault(); const t = root.querySelector(h); if (t) { t.tabIndex = -1; t.focus(); } return; }
     if (h.startsWith('/')) { e.preventDefault(); go('GET', h); } else if (h.startsWith('http://demo/')) { e.preventDefault(); go('GET', h.slice(11)); }
   });
   document.addEventListener('submit', e => {
-    e.preventDefault(); const f = e.target, d = new URLSearchParams(new FormData(f, e.submitter?.name ? e.submitter : undefined));
+    e.preventDefault(); const f = e.target, all = new FormData(f, e.submitter?.name ? e.submitter : undefined);
+    if (f.enctype === 'multipart/form-data') { const r = new Response(all), type = r.headers.get('content-type'); r.arrayBuffer().then(b => go('POST', f.getAttribute('action'), new Uint8Array(b), { type })); return; }
+    const d = new URLSearchParams(all);
     const to = f.getAttribute('action') || here.split('?')[0];
     f.method === 'post' ? go('POST', to, d.toString()) : go('GET', to + '?' + d);
   });

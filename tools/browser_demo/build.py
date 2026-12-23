@@ -14,8 +14,8 @@ import zipfile
 from pathlib import Path
 
 HERE, ROOT = Path(__file__).parent, Path(__file__).parents[2]
-PACKAGES = ["sqlalchemy", "starlette", "anyio", "idna", "jinja2", "python_multipart", "typing_extensions"]
-SKIP = ("/testing/", "/mypy", "/dialects/mssql", "/dialects/oracle", "/dialects/mysql", "/dialects/postgresql/asyncpg", "/_backends/_trio", "/__pycache__/")
+PACKAGES = ["sqlalchemy", "starlette", "anyio", "idna", "jinja2", "python_multipart", "typing_extensions", "openpyxl", "et_xmlfile"]
+SKIP = ("/testing/", "/mypy", "/dialects/mssql", "/dialects/oracle", "/dialects/mysql", "/_backends/_trio", "/__pycache__/")
 MARKUPSAFE = "markupsafe"
 
 

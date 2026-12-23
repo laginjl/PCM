@@ -4,3 +4,4 @@ __pycache__/
 pcm.db
 *.db
 .pytest_cache/
+deploy/settings

@@ -5,7 +5,7 @@ KPI record". Rows in the chain are never updated or deleted: a correction or a r
 new row that points at the one it replaces.
 
 Every tenant's rows carry `tenant_id`. The service layer reads through it on every query, and on
-PostgreSQL row level security is the planned second barrier (docs/12_SECURITY_AND_PRIVACY.md).
+PostgreSQL row level security is the second barrier (migration 0005).
 """
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from sqlalchemy import (
     UniqueConstraint,
     false,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -67,6 +68,10 @@ class User(Base):
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime)
     must_change: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # a first password, given by an administrator
+    second_key: Mapped[str | None] = mapped_column(String(255))  # encrypted; set while it is being tried out
+    second_step: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # a code from the phone is asked for
+    second_last: Mapped[int | None] = mapped_column(Integer)  # the last code used, so that none works twice
+    recovery: Mapped[list | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))  # comparable, so that DISTINCT works. Hashes of the spare codes that are left
     roles: Mapped[list[RoleAssignment]] = relationship(back_populates="user", foreign_keys="RoleAssignment.user_id")
 
 
@@ -90,6 +95,7 @@ class LoginSession(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime)
+    halfway: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # the password was right, the code is still to come
 
 
 # ------------------------------------------------------------- organisation
@@ -218,10 +224,28 @@ class Evidence(Base):
     content_hash: Mapped[str] = mapped_column(String(64))
     supersedes_id: Mapped[int | None] = opt_ref("evidence.id")
     correction_reason: Mapped[str | None] = mapped_column(Text)
+    seconds: Mapped[int | None] = mapped_column(Integer)  # from opening the form to sending it (Article 5), never shown by person
+    import_id: Mapped[int | None] = opt_ref("imports.id")
     recorded_by: Mapped[User | None] = relationship(foreign_keys=[recorded_by_id])
     observation: Mapped[Observation] = relationship()
     kpi: Mapped[Kpi] = relationship()
     validations: Mapped[list[Validation]] = relationship(back_populates="evidence", order_by="Validation.id")
+
+
+class Import(Base):
+    """A file of figures brought in by one person. The rows are kept as they were read, with what was wrong with each."""
+
+    __tablename__ = "imports"
+    id: Mapped[int] = pk()
+    tenant_id: Mapped[int] = ref("tenants.id")
+    user_id: Mapped[int] = ref("users.id")
+    period: Mapped[str] = mapped_column(String(7))
+    file_name: Mapped[str] = mapped_column(String(160))
+    file_hash: Mapped[str] = mapped_column(String(64))
+    read_at: Mapped[datetime] = mapped_column(DateTime)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    rows: Mapped[list] = mapped_column(JSON)
+    user: Mapped[User] = relationship()
 
 
 class Validation(Base):

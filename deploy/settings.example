@@ -1,0 +1,5 @@
+# Four long random texts of letters and numbers, 40 or more each. Keep the last two outside the database and outside its backups.
+OWNER_PASSWORD=
+APP_PASSWORD=
+PG_AUDIT_KEY=
+PG_SECRET_KEY=

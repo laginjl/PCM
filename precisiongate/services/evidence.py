@@ -15,6 +15,7 @@ from ..models import (
     Construct,
     DataElement,
     Evidence,
+    Import,
     Kpi,
     MetricSpec,
     Observation,
@@ -65,7 +66,8 @@ def clean(spec: MetricSpec, raw: dict) -> dict:
 
 
 def _store(db: Session, kpi: Kpi, period: str, content: dict, *, source: str, reference: str, by: User | None, at: datetime,
-           tier: int, note: str, supersedes: Evidence | None = None, why: str | None = None) -> Evidence:
+           tier: int, note: str, supersedes: Evidence | None = None, why: str | None = None,
+           batch: Import | None = None, seconds: int | None = None) -> Evidence:
     spec = kpi.indicator.spec
     obs = Observation(tenant_id=kpi.tenant_id, unit_id=kpi.unit_id, period=period, observed_at=clock.period_end(period),
                       what=f"{spec.name}, {clock.label(period)}")
@@ -73,7 +75,8 @@ def _store(db: Session, kpi: Kpi, period: str, content: dict, *, source: str, re
     db.flush()
     e = Evidence(tenant_id=kpi.tenant_id, observation_id=obs.id, kpi_id=kpi.id, period=period, content=content,
                  source_system=source, source_reference=reference, recorded_by_id=by.id if by else None, recorded_at=at,
-                 content_hash=content_hash(content), supersedes_id=supersedes.id if supersedes else None, correction_reason=why)
+                 content_hash=content_hash(content), supersedes_id=supersedes.id if supersedes else None, correction_reason=why,
+                 import_id=batch.id if batch else None, seconds=seconds)
     db.add(e)
     db.flush()
     e.validations.append(Validation(complete=True, plausible=True, source_checked=tier == 1, accepted=True, trust_tier=tier,
@@ -92,7 +95,8 @@ def newest(db: Session, kpi: Kpi, period: str) -> Evidence | None:
     return db.scalar(select(Evidence).where(Evidence.kpi_id == kpi.id, Evidence.period == period).order_by(Evidence.id.desc()).limit(1))
 
 
-def submit(db: Session, user: User, kpi: Kpi, period: str, raw: dict, reference: str, correction: str = "") -> Evidence:
+def submit(db: Session, user: User, kpi: Kpi, period: str, raw: dict, reference: str, correction: str = "", *,
+           batch: Import | None = None, seconds: int | None = None) -> Evidence:
     """Entry by a named person. It starts at tier 3, unverified, until the reviewer checks it."""
     access.require(user, "evidence.enter", kpi.unit)
     if kpi.enterer_id != user.id:
@@ -108,9 +112,9 @@ def submit(db: Session, user: User, kpi: Kpi, period: str, raw: dict, reference:
     old = newest(db, kpi, period)
     if old and len(correction.strip()) < 5:
         raise RuleError("A figure is already recorded. Give the reason for the correction.")
-    e = _store(db, kpi, period, clean(kpi.indicator.spec, raw), source="Manual entry", reference=reference.strip()[:160], by=user,
+    e = _store(db, kpi, period, clean(kpi.indicator.spec, raw), source=f"File, {batch.file_name}"[:120] if batch else "Manual entry", reference=reference.strip()[:160], by=user,
                at=clock.now(), tier=3, note="Entry checks passed. Not yet verified against the source.",
-               supersedes=old, why=correction.strip() or None if old else None)
+               supersedes=old, why=correction.strip() or None if old else None, batch=batch, seconds=seconds)
     audit.record(db, kpi.tenant_id, user.id, "evidence.corrected" if old else "evidence.recorded", "evidence", e.id, kpi.unit_id,
                  kpi=kpi.id, period=period, content=e.content, replaces=old.id if old else None)
     return e

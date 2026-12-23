@@ -29,7 +29,7 @@ from ..models import (
     User,
     WeightSet,
 )
-from . import access, audit, auth, gate
+from . import access, audit, auth, gate, second
 from .compute import Cycle
 from .errors import Forbidden, RuleError
 
@@ -454,10 +454,10 @@ def add_person(db: Session, actor: User, name: str, title: str, login: str, role
     db.flush()
     audit.record(db, actor.tenant_id, actor.id, "access.person_added", "user", u.id, unit.id, person=u.name, login=login)
     access.grant(db, actor, u, role, unit)  # refuses when the actor may not give this role here
-    return u, _first_password(u)
+    return u, first_password(u)
 
 
-def _first_password(u: User) -> str:
+def first_password(u: User) -> str:
     u.must_change = True
     if auth.demo_mode():  # the demo has no passwords; people are chosen from a list
         return ""
@@ -467,17 +467,33 @@ def _first_password(u: User) -> str:
 
 
 def reset_password(db: Session, actor: User, u: User) -> str:
-    """Only by someone who gives every one of that person's roles, and never silently: the person must choose a new one."""
+    """Never silently: the person must choose a new one."""
+    unit = _may_reset(db, actor, u)
+    auth.end_sessions(db, u)
+    audit.record(db, u.tenant_id, actor.id, "access.password_reset", "user", u.id, unit, person=u.name)
+    return first_password(u)
+
+
+def reset_second_step(db: Session, actor: User, u: User) -> None:
+    """For a lost phone without spare codes. The person sets it up again before anything else opens."""
+    unit = _may_reset(db, actor, u)
+    if not u.second_step:
+        raise RuleError("This person has no second step to clear.")
+    auth.end_sessions(db, u)
+    second.clear(u)
+    audit.record(db, u.tenant_id, actor.id, "access.second_step_cleared", "user", u.id, unit, person=u.name)
+
+
+def _may_reset(db: Session, actor: User, u: User) -> int:
+    """Only someone who gives every one of that person's roles. Returns the place it is recorded under."""
     roles = access.active_roles(u)
     if u.tenant_id != actor.tenant_id or u.id == actor.id or not roles:
-        raise Forbidden("You cannot reset this password.")
+        raise Forbidden("You cannot reset this account.")
     for r in roles:
         unit = db.get(Unit, r.unit_id)
         assert unit is not None
         access.require(actor, "access.hospital" if r.role in access.INSIDE else "access.group", unit)
-    auth.end_sessions(db, u)
-    audit.record(db, u.tenant_id, actor.id, "access.password_reset", "user", u.id, roles[0].unit_id, person=u.name)
-    return _first_password(u)
+    return roles[0].unit_id
 
 
 # --------------------------------------------------------- how far setup has come

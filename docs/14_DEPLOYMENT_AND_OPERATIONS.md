@@ -9,12 +9,38 @@ PG_ENV=demo PG_DATABASE_URL=sqlite:////tmp/pg.db python -m precisiongate.seed
 PG_ENV=demo PG_DATABASE_URL=sqlite:////tmp/pg.db uvicorn --factory precisiongate.web.app:create_app
 ```
 
+## Install
+
+Tried on one machine with Docker: built, prepared, started and signed in. Not tried in a hospital.
+
+```
+cp deploy/settings.example deploy/settings      # fill in the four secrets
+docker compose --env-file deploy/settings -f deploy/compose.yaml up -d --build
+docker compose --env-file deploy/settings -f deploy/compose.yaml exec program python -m precisiongate.ops ready
+```
+
+The program listens on this machine only. Put a web server with a certificate in front of it.
+
+## Start a hospital group
+
+`ops start GROUP LOGIN NAME` begins an empty group and prints the first password of its chief executive. `ops appoint GROUP ROLE LOGIN NAME` names a standards board member or a system administrator. Everything else is set up on screen. The scoring rules arrive marked provisional, the Critical Requirements arrive as candidates, and no indicator or target is invented.
+
+## Every day
+
+* `ops seal` into a file kept on another system
+* `pg_dump` of the database, kept on another system. The two keys must never be in the same place as the backup
+
+## Every month
+
+* Restore the newest backup on a test machine and run `ops check` with the kept seal
+
 ## Settings
 
 | Name | Use |
 |---|---|
 | `PG_DATABASE_URL` | Database address. PostgreSQL outside demo and tests. |
 | `PG_AUDIT_KEY` | 32 characters or more, kept outside the database. Required outside demo. |
+| `PG_SECRET_KEY` | 32 characters or more, encrypts the second step. If it is lost, every person must set up the second step again |
 | `PG_ENV` | `demo` opens sign in without a password. Never set it with real data. |
 | `PG_FIXED_NOW` | Fixed clock, honoured only in demo and test |
 

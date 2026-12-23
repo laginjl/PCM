@@ -22,5 +22,5 @@ Request, session, authority check, service rule, record, audit seal, then `servi
 ## Known limits
 
 * Computing a cycle happens inside the request. Large groups will need a background worker.
-* Separation of customers is enforced in the application. Row level security in PostgreSQL is planned.
+* PostgreSQL enforces the separation of customers only when the program connects as its own user (`deploy/app_role.sql`). It refuses to start otherwise, outside demo and tests.
 * A typed JSON interface for integrations is planned (`11_API_AND_INTEGRATION_SPECIFICATION.md`).
