@@ -250,3 +250,11 @@ def test_first_password_must_be_changed(client, db, monkeypatch):
     assert c.post("/password", data={"old": first, "new": "rain on the tin roof", "again": "rain on the tin roof"}).status_code == 303
     assert c.get("/evidence").status_code == 200
     assert first not in client().post("/signin", data={"login": "asha", "password": first}).text
+
+
+def test_a_trend_never_joins_months_scored_under_different_rules():
+    from precisiongate.web import figures
+    rows = [("2026-06", 80.0, 70, 90), ("2026-07", 82.0, 70, 90), ("2026-08", 60.0, 50, 70), ("2026-09", 61.0, 50, 70), ("2026-10", None, 0, 100), ("2026-11", 64.0, 50, 70)]
+    whole, cut = figures.trend(rows[:4]), figures.trend(rows, frozenset({"2026-08"}))
+    assert whole.count("<polyline") == 1 and cut.count("<polyline") == 2 and 'class="break"' in cut
+    assert "October 2026 withheld" in cut and figures.trend(rows[4:]) == ""

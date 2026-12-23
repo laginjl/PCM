@@ -5,6 +5,7 @@ Nothing is Released.
 ## Stage 2 part 1, 23 December 2026, Implemented and Tested, not released
 
 * New menu, a home for each role, and all screens redesigned. Old addresses still work
+* Navy result panel, tiles with trends, thick bars and movement, after the founder's feedback
 * Setup on screen: hospitals, departments, people, indicators, targets, group weights, licences
 * A first password must be changed at first sign in
 * Evidence is refused for an indicator that was not in force that month

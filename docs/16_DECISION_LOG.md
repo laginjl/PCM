@@ -14,6 +14,7 @@ Earlier founder decisions are in `DECISIONS.md`. Where they differ from PCM Vers
 | D 10 | 2026-12-23 | Six menu items built around the working day | Founder's redesign mandate | Implemented |
 | D 11 | 2026-12-23 | Method closed by default, uncertainty always shown | Simple must not mislead, Articles 18 and 21 | Implemented |
 | D 12 | 2026-12-23 | Setup changes use the same change control as rules | Articles 24 and 25 | Implemented, authority readings AS 09 to AS 12 Approved 2026-12-23 |
+| D 17 | 2026-12-23 | Visual language of the December prototype on the new structure | Founder's feedback | Implemented |
 | D 08 | 2026-12-22 | No AI in stage 1 | Rules and audit must be stable first | Implemented |
 | D 09 | 2026-12-22 | Last seen time of a session is written at most once a minute | A write on every page made readers queue | Tested |
 | D 13 | 2026-12-23 | Contract an independent healthcare statistician | Article 18 | Approved, not yet appointed |

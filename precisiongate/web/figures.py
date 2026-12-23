@@ -20,34 +20,88 @@ def fmt(v: float | None) -> str:
 
 def band(low: float, high: float, grade: float | None, watch: float, track: float, wide: bool = False) -> Markup:
     """The grade as a dot inside its band, on one 0 to 100 scale with the two verdict lines."""
-    w, h, y = (270, 40, 11) if wide else (150, 20, 10)
-    sx = (w - 16) / 100
+    w, h, y = (540, 48, 14) if wide else (150, 20, 10)
+    sx, t = (w - 16) / 100, 5 if wide else 3
     def x(v: float) -> float:
         return round(8 + v * sx, 1)
     label = f"Band {low:.0f} to {high:.0f}" + (f", grade {int(grade + 1e-6)}" if grade is not None else ", grade withheld")
-    out = [f'<svg class="band{" wide" if wide else ""}" viewBox="0 0 {w} {h}" role="img" aria-label="{label}"><title>{label}</title>',
-           f'<rect class="track" x="8" y="{y - 3}" width="{100 * sx:.1f}" height="6" rx="3"/>',
-           f'<rect class="range" x="{x(low)}" y="{y - 5}" width="{max(3, x(high) - x(low)):.1f}" height="10" rx="4"/>']
-    for t in (watch, track):
-        out.append(f'<line class="tick" x1="{x(t)}" x2="{x(t)}" y1="{y - 9}" y2="{y + 9}"/>')
+    out = [f'<svg class="band{" wide" if wide else ""}" viewBox="0 0 {w} {h}" preserveAspectRatio="xMinYMid" role="img" aria-label="{label}"><title>{label}</title>',
+           f'<rect class="track" x="8" y="{y - t}" width="{100 * sx:.1f}" height="{2 * t}" rx="{t}"/>',
+           f'<rect class="range grow" x="{x(low)}" y="{y - t - 2}" width="{max(3, x(high) - x(low)):.1f}" height="{2 * t + 4}" rx="{t + 1}"/>']
+    for v in (watch, track):
+        out.append(f'<line class="tick" x1="{x(v)}" x2="{x(v)}" y1="{y - t - 6}" y2="{y + t + 6}"/>')
     if grade is not None:
-        out.append(f'<circle class="dot" cx="{x(grade)}" cy="{y}" r="{6 if wide else 5}"/>')
+        out.append(f'<circle class="dot" cx="{x(grade)}" cy="{y}" r="{9 if wide else 5}"/>')
     if wide:
         for v, anchor in ((0, "start"), (watch, "middle"), (track, "middle"), (100, "end")):
-            out.append(f'<text x="{x(v)}" y="{y + 25}" text-anchor="{anchor}">{v:.0f}</text>')
+            out.append(f'<text x="{x(v)}" y="{y + 30}" text-anchor="{anchor}">{v:.0f}</text>')
     return Markup("".join(out) + "</svg>")
 
 
 def pillar_bar(v: float | None, low: float, high: float, floor: float) -> Markup:
+    """A thick bar for the value, the floor as an upright line, and the likely range as a thin line beneath."""
     def x(a: float) -> float:
         return round(4 + a * 232, 1)
     out = [f'<svg class="pbar" viewBox="0 0 240 22" role="img" aria-label="{"No figure" if v is None else f"{100 * v:.0f}"}, floor {100 * floor:.0f}">',
-           '<rect class="track" x="4" y="8" width="232" height="6" rx="3"/>',
-           f'<rect class="range" x="{x(low)}" y="6" width="{max(2, x(high) - x(low)):.1f}" height="10" rx="4"/>']
+           '<rect class="track" x="4" y="4" width="232" height="9" rx="4.5"/>']
     if v is not None:
-        out.append(f'<circle class="dot{" under" if v < floor else ""}" cx="{x(v)}" cy="11" r="5"/>')
-    out.append(f'<line class="tick" x1="{x(floor)}" x2="{x(floor)}" y1="2" y2="20"/>')
+        out.append(f'<rect class="fill grow{" under" if v < floor else ""}" x="4" y="4" width="{max(9, x(v) - 4):.1f}" height="9" rx="4.5"/>')
+    out.append(f'<rect class="range" x="{x(low)}" y="16" width="{max(2, x(high) - x(low)):.1f}" height="3" rx="1.5"/>')
+    out.append(f'<line class="tick" x1="{x(floor)}" x2="{x(floor)}" y1="1" y2="16"/>')
     return Markup("".join(out) + "</svg>")
+
+
+def reach(attainment: float, state: str) -> Markup:
+    """How far one indicator has come from its floor, on the left, to its target, on the right."""
+    return Markup(f'<svg class="reach" viewBox="0 0 120 10" role="img" aria-label="{100 * attainment:.0f} percent of the way from floor to target">'
+                  f'<rect class="track" x="0" y="1" width="120" height="8" rx="4"/><rect class="fill grow {escape(state)}" x="0" y="1" width="{max(8, 120 * attainment):.1f}" height="8" rx="4"/></svg>')
+
+
+def trend(rows: list[tuple[str, float | None, float, float]], breaks: frozenset[str] = frozenset(), wide: bool = False) -> Markup:
+    """The grade over the last months. The line stops where the rules changed, because the two sides cannot be compared (Article 22)."""
+    known = [r[1] for r in rows if r[1] is not None]
+    if len(known) < 2:
+        return Markup("")
+    w, h, side, top, bottom = (340, 104, 16, 24, 24) if wide else (220, 46, 7, 8, 8)
+    lo, hi = min(known), max(known)
+    pad = max(0.0, 10 - (hi - lo)) / 2  # a change of a point or two must not look like a cliff
+    lo, hi = lo - pad, hi + pad
+    step = (w - 2 * side) / (len(rows) - 1)
+    def x(i: int) -> float:
+        return round(side + i * step, 1)
+    def y(v: float) -> float:
+        return round(top + (hi - v) / (hi - lo) * (h - top - bottom), 1)
+    words = ", ".join(f"{clock.label(r[0])} {'withheld' if r[1] is None else int(r[1] + 1e-6)}" for r in rows)
+    out = [f'<svg class="trend{" wide" if wide else ""}" viewBox="0 0 {w} {h}" role="img" aria-label="Grade by month: {words}">']
+    runs: list[list[tuple[int, float]]] = [[]]
+    for i, r in enumerate(rows):
+        if r[1] is None or (r[0] in breaks and i):
+            runs.append([])
+        if r[0] in breaks and i:
+            out.append(f'<line class="break" x1="{x(i) - step / 2:.1f}" x2="{x(i) - step / 2:.1f}" y1="{top - 6}" y2="{h - bottom + 6}"/>')
+        if r[1] is not None:
+            runs[-1].append((i, r[1]))
+    for run in runs:
+        if len(run) > 1:
+            pts = " ".join(f"{x(i)},{y(v)}" for i, v in run)
+            out.append(f'<polygon class="under-line" points="{x(run[0][0])},{h - bottom + 6} {pts} {x(run[-1][0])},{h - bottom + 6}"/><polyline class="line draw" pathLength="1" points="{pts}"/>')
+    for i, r in enumerate(rows):
+        if r[1] is None:
+            continue
+        last = i == len(rows) - 1
+        out.append(f'<circle class="mark{" last" if last else ""}" cx="{x(i)}" cy="{y(r[1])}" r="{(5 if last else 3) if wide else (4 if last else 2.2)}"/>')
+        if wide:
+            out.append(f'<text x="{x(i)}" y="{y(r[1]) - 10}" text-anchor="middle"{" class=\"now\"" if last else ""}>{int(r[1] + 1e-6)}</text>')
+    if wide:
+        out += [f'<text x="{x(i)}" y="{h - 3}" text-anchor="middle">{clock.label(r[0])[:3]}</text>' for i, r in enumerate(rows)]
+    return Markup("".join(out) + "</svg>")
+
+
+def ring(done: int, total: int) -> Markup:
+    """How much of a person's own work is finished. Never a score."""
+    return Markup(f'<svg class="ring" viewBox="0 0 120 120" role="img" aria-label="{done} of {total}"><circle class="track-ring" cx="60" cy="60" r="50"/>'
+                  + (f'<circle class="fill-ring" cx="60" cy="60" r="50" pathLength="100" stroke-dasharray="{100 * done / total:.1f} 100" transform="rotate(-90 60 60)"/>' if done else "")
+                  + f'<text x="60" y="68" text-anchor="middle">{done} of {total}</text></svg>')
 
 
 def nice(span: float) -> float:
@@ -78,6 +132,7 @@ def control_chart(points: list[Point], ch: Chart, unit: str, floor: float, targe
         out.append(f'<line class="grid" x1="{left}" x2="{w - right}" y1="{y(v)}" y2="{y(v)}"/><text x="{left - 8}" y="{y(v) + 4}" text-anchor="end">{fmt(v)}</text>')
     limits = [i for i, v in enumerate(ch.upper) if v is not None]
     if limits:
+        out.append('<polygon class="usual" points="' + " ".join([f"{x(i)},{y(ch.upper[i])}" for i in limits] + [f"{x(i)},{y(ch.lower[i])}" for i in reversed(limits)]) + '"/>')  # type: ignore[arg-type]
         for seq in (ch.upper, ch.lower):
             out.append('<polyline class="limit" points="' + " ".join(f"{x(i)},{y(seq[i])}" for i in limits) + '"/>')  # type: ignore[arg-type]
     if ch.centre is not None:
@@ -94,7 +149,7 @@ def control_chart(points: list[Point], ch: Chart, unit: str, floor: float, targe
         yy = max(yy, last + 13)
         last = yy
         out.append(f'<text x="{w - right + 8}" y="{yy + 4}">{name}</text>')
-    out.append('<polyline class="line" points="' + " ".join(f"{x(i)},{y(p.value)}" for i, p in enumerate(points)) + '"/>')
+    out.append('<polyline class="line draw" pathLength="1" points="' + " ".join(f"{x(i)},{y(p.value)}" for i, p in enumerate(points)) + '"/>')
     for i, p in enumerate(points):
         sig = ch.at(i)
         cls = "" if not sig else " good" if all(s.favourable for s in sig) else " bad"
@@ -145,4 +200,4 @@ def history(rows: list[tuple[str, float | None, float, float]], watch: float, tr
     return Markup("".join(out) + "</svg>")
 
 
-__all__ = ["PILLARS", "PILLAR_LABELS", "band", "control_chart", "fmt", "history", "pillar_bar"]
+__all__ = ["PILLARS", "PILLAR_LABELS", "band", "control_chart", "fmt", "history", "pillar_bar", "reach", "ring", "trend"]

@@ -209,6 +209,23 @@ def headline(x: dict | None, n: int) -> str:
     return text[0].upper() + text[1:] + (". No critical requirement has failed." if not g.open_events else f", with {g.open_events} critical event{'s' if g.open_events > 1 else ''} being handled.")
 
 
+MONTHS = 6
+
+
+def trends(c: Ctx, units: list[Unit], period: str, v: str) -> dict[int, tuple[list, frozenset[str]]]:
+    """The last months of each unit's grade, and the months in which its rules changed."""
+    past: dict[int, list[Judgement]] = {}
+    for j in c.db.scalars(select(Judgement).where(Judgement.unit_id.in_([u.id for u in units]), Judgement.current, Judgement.period <= period,
+                                                  Judgement.period > clock.shift(period, -MONTHS)).options(selectinload(Judgement.scores)).order_by(Judgement.period)):
+        past.setdefault(j.unit_id, []).append(j)
+    return {uid: ([(j.period, s.grade, s.band_low, s.band_high) for j in js for s in j.scores if s.view == v], rule_breaks(js, v)) for uid, js in past.items()}
+
+
+def weakest_first(rows: list[dict]) -> list[dict]:
+    """The Charter's order turned round: a breach first, then the lowest grade. A withheld grade comes before a known one."""
+    return sorted(rows, key=lambda x: (not x["r"].gate.breaches, x["r"].grade.points if x["r"].grade else -1))
+
+
 def overview(c: Ctx) -> Response:
     if not opens(c.user, None):
         return go("/admin/system") if c.can("system.view") else c.render("message.html", 403, title="No access", text="Your access has ended. Ask the hospital director.")
@@ -227,7 +244,7 @@ def overview(c: Ctx) -> Response:
     me = next(iter(cards(c, [top], c.period, "league")), None)
     tasks = my_tasks(c, mine)
     return c.render("overview.html", top=top, me=me, prev=next(iter(cards(c, [top], clock.shift(c.period, -1), "league")), None), headline=headline(me, len(tasks)), tasks=tasks,
-                    others=[i for i in items if i.owner_id != c.user.id], below=cards(c, list(top.children), c.period, "league"), recent=recently(c),
+                    others=[i for i in items if i.owner_id != c.user.id], below=weakest_first(cards(c, list(top.children), c.period, "league")), trends=trends(c, [top, *top.children], c.period, "league"), recent=recently(c),
                     **indicator_rows(c, top, c.period, "league"))
 
 
@@ -257,7 +274,7 @@ def unit_page(c: Ctx) -> Response:
     if not got:
         raise Missing
     x = got[0]
-    kids = cards(c, list(u.children), p, v)
+    kids = weakest_first(cards(c, list(u.children), p, v))
     past = c.db.scalars(select(Judgement).where(Judgement.unit_id == u.id, Judgement.current, Judgement.period <= p)
                         .options(selectinload(Judgement.scores)).order_by(Judgement.period)).all()
     hist = [(j.period, s.grade, s.band_low, s.band_high) for j in past for s in j.scores if s.view == v]
@@ -273,7 +290,7 @@ def unit_page(c: Ctx) -> Response:
     cycles = c.db.scalars(select(Judgement.period).where(Judgement.unit_id == u.id).distinct().order_by(Judgement.period.desc())).all()
     revisions = c.db.scalars(select(Judgement).where(Judgement.unit_id == u.id, Judgement.period == p).order_by(Judgement.revision.desc())).all()
     trail = [a for a in reversed(access.lineage(u)) if c.can("scores.view", a)]
-    return c.render("unit.html", x=x, u=u, kids=kids, prev=next(iter(cards(c, [u], old, v)), None), items=items, breaks=rule_breaks(past, v), can_propose=c.can("local.propose", u) and u.level != "hospital",
+    return c.render("unit.html", x=x, u=u, kids=kids, trends=trends(c, [u, *u.children], p, v), prev=next(iter(cards(c, [u], old, v)), None), items=items, breaks=rule_breaks(past, v), can_propose=c.can("local.propose", u) and u.level != "hospital",
                     **indicator_rows(c, u, p, v), hist=hist, facts=sorted(facts, key=lambda t: t[1].status != "breach"), view=v, cycle=p, cycles=cycles,
                     revisions=revisions, trail=trail, may_sign=judging.may_sign(c.user, x["j"]), may_decide=judging.may_decide(c.user, x["j"]))
 

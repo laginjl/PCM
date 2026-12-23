@@ -40,6 +40,17 @@
       s.addEventListener('change', fit); fit();
     });
   };
-  fitted(); document.addEventListener('pg:page', fitted);
+  // Numbers count up to the figure the server sent. The figure itself is always in the page first.
+  const count = () => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden) return;
+    document.querySelectorAll('[data-count]').forEach(n => {
+      const end = parseInt(n.textContent, 10), t0 = performance.now(); if (!(end > 0)) return;
+      n.setAttribute('aria-label', end); n.setAttribute('role', 'text');
+      const done = () => { n.textContent = end; n.removeAttribute('role'); n.removeAttribute('aria-label'); }, stop = setTimeout(done, 1200);
+      const step = t => { const k = Math.min(1, Math.max(0, (t - t0) / 700)); if (k === 1) { clearTimeout(stop); done(); } else { n.textContent = Math.round(end * (1 - (1 - k) ** 3)); requestAnimationFrame(step); } };
+      requestAnimationFrame(step);
+    });
+  };
+  fitted(); count(); document.addEventListener('pg:page', () => { fitted(); count(); });
   addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 })();

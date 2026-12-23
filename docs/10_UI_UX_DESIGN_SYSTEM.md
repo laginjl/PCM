@@ -1,6 +1,6 @@
 # Interface and design system
 
-Status: Implemented, second version, 2026-12-23. Rule: simple outside, sophisticated inside.
+Status: Implemented, third version, 2026-12-23. Rule: simple outside, sophisticated inside.
 
 ## Menu
 
@@ -27,6 +27,12 @@ The order follows a working day: how are we doing, what needs me, what is being 
 
 * Navy `#142238`, blue `#438BE8`, white and cool greys. Values live in `web/static/app.css`. Typeface Inter, served by the application.
 * Solid red only for a safety breach. Act now is deep amber. Green is a confirmed good state.
+* The result opens in a navy panel: a very large grade, the band as a thick scale, the gate and six months of grades beside it. The founder preferred this look from the prototype of 15 December.
+* White cards on a cool ground. Hospitals and departments are tiles with a trend, weakest first. The full pillar table opens beneath them.
+* Pillars and indicators are thick bars. The likely range stays visible under each pillar bar.
+* A trend line stops where the scoring rules changed, so months that cannot be compared are never joined (Article 22).
+* Movement: numbers count up, bars grow and lines draw once. All of it stops for people who ask their computer for less motion.
+* Not brought back from the prototype: rings that rate named staff, which Articles 9 and 27 do not allow, and the AI coordinator, which waits for its own stage.
 * Every status has an icon and a word.
 * Desktop first from 1366 by 768, tested from 360 to 1920 pixels. `/` moves to search, Escape closes the account menu.
 

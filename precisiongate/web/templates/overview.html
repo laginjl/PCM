@@ -1,10 +1,10 @@
-{% extends "base.html" %}{% block title %}Overview{% endblock %}{% block main %}
-<div class="head"><div><h1>{{ top.name }}</h1><p class="lead">{% if top.level not in ('group','hospital') %}{{ top.parent.name }}. {% endif %}{{ headline }}</p></div>{% if me %}<a class="btn alt" href="/unit/{{ top.id }}">Open the full picture</a>{% endif %}</div>
-{% if me %}<section aria-label="Result">{{ m.result(me, prev) }}</section>{% endif %}
-<section><h2>For you to do{% if tasks %} <span class="mute">{{ tasks|length }}</span>{% endif %}</h2>
+{% extends "base.html" %}{% block title %}Overview{% endblock %}{% block main %}{% macro recently() %}<section><h2>Recently</h2>{% if recent %}<ul class="when">{% for d, text, href, place in recent %}<li><a href="{{ href }}">{{ text }}</a><small>{{ place }}. {{ d|when }}</small></li>{% endfor %}</ul>{% else %}{{ m.empty('No events, decisions or closed actions yet.') }}{% endif %}</section>{% endmacro %}
+{% if me %}<section class="bare" aria-label="Result">{{ m.result(me, prev, trends.get(top.id), {'group':'Group overview','hospital':'Hospital overview'}.get(top.level, top.parent.name if top.parent else ''), top.name, headline) }}</section>
+{% else %}<div class="head"><div><h1>{{ top.name }}</h1><p class="lead">{{ headline }}</p></div></div>{% endif %}
+<div class="two"><div><section><h2>For you to do{% if tasks %} <span class="mute">{{ tasks|length }}</span>{% endif %}</h2>
 {% if tasks %}{{ m.tasks(tasks[:8], today) }}{% if tasks|length > 8 %}<details class="in"><summary>Show {{ tasks|length - 8 }} more</summary>{{ m.tasks(tasks[8:], today) }}</details>{% endif %}{% else %}{{ m.empty('Nothing is waiting for you.', 'New signatures, approvals and events with your name on them appear here.') }}{% endif %}</section>
-{% if others %}<section><h2>Being handled by others</h2>{{ m.items(others[:5], today) }}{% if others|length > 5 %}<p><br><a href="/attention">See all {{ others|length }}</a></p>{% endif %}</section>{% endif %}
-{% if below %}<section><h2>{{ 'Hospitals' if top.level == 'group' else 'Departments' }}</h2>{{ m.units(below) }}</section>{% endif %}
-{% if kpis %}<section><h2>Your indicators</h2>{% include "_kpis.html" %}</section>{% endif %}
-<div class="two"><section><h2>Five pillars</h2>{% if me %}{{ m.pillars(me) }}{% endif %}</section>
-<section><h2>Recently</h2>{% if recent %}<ul class="when">{% for d, text, href, place in recent %}<li><a href="{{ href }}">{{ text }}</a><small>{{ place }}. {{ d|when }}</small></li>{% endfor %}</ul>{% else %}{{ m.empty('No events, decisions or closed actions yet.') }}{% endif %}</section></div>{% endblock %}
+{% if others %}<section><h2>Being handled by others</h2>{{ m.items(others[:5], today) }}{% if others|length > 5 %}<p><br><a href="/attention">See all {{ others|length }}</a></p>{% endif %}</section>{% else %}{{ recently() }}{% endif %}</div>
+<div>{% if me %}<section><div class="hh"><h2>Five pillars</h2><a href="/unit/{{ top.id }}">Open the full picture</a></div>{{ m.pillars(me) }}</section>{% endif %}
+{% if others %}{{ recently() }}{% endif %}</div></div>
+{% if below %}<section><h2>{{ 'Hospitals' if top.level == 'group' else 'Departments' }} <small class="mute">weakest first</small></h2>{{ m.tiles(below, trends) }}</section>{% endif %}
+{% if kpis %}<section><h2>Your indicators</h2>{% include "_kpis.html" %}</section>{% endif %}{% endblock %}
