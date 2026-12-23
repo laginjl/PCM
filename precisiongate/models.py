@@ -23,6 +23,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -65,6 +66,7 @@ class User(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime)
+    must_change: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # a first password, given by an administrator
     roles: Mapped[list[RoleAssignment]] = relationship(back_populates="user", foreign_keys="RoleAssignment.user_id")
 
 
@@ -113,6 +115,17 @@ class Unit(Base):
     owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
 
 
+class UnitActivity(Base):
+    """A later figure for `Unit.activity`. Each one applies from its cycle, so earlier roll ups stay as they were."""
+
+    __tablename__ = "unit_activity"
+    id: Mapped[int] = pk()
+    unit_id: Mapped[int] = ref("units.id")
+    activity: Mapped[float] = mapped_column(Float)
+    effective_cycle: Mapped[str] = mapped_column(String(7))
+    change_id: Mapped[int | None] = opt_ref("change_requests.id")
+
+
 # ----------------------------------------------- frame, weights and approvals
 
 class FrameVersion(Base):
@@ -135,6 +148,7 @@ class WeightSet(Base):
     id: Mapped[int] = pk()
     tenant_id: Mapped[int] = ref("tenants.id")
     template: Mapped[str | None] = mapped_column(String(40))
+    unit_type: Mapped[str | None] = mapped_column(String(30))  # for a template: the kind of unit it describes
     unit_id: Mapped[int | None] = opt_ref("units.id")
     weights: Mapped[dict] = mapped_column(JSON)
     not_applicable: Mapped[list] = mapped_column(JSON, default=list)
@@ -287,6 +301,7 @@ class Kpi(Base):
     unit_id: Mapped[int] = ref("units.id")
     weight: Mapped[float] = mapped_column(Float, default=1.0)
     due_day: Mapped[int] = mapped_column(Integer, default=10)  # day of the next month
+    automatic: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # fed by a system of record, not by a person
     enterer_id: Mapped[int | None] = opt_ref("users.id")
     owner_id: Mapped[int] = ref("users.id")
     reviewer_id: Mapped[int] = ref("users.id")
@@ -473,6 +488,10 @@ class Licence(Base):
     name: Mapped[str] = mapped_column(String(160))
     authority: Mapped[str] = mapped_column(String(160))
     valid_to: Mapped[date] = mapped_column(Date)
+    reference: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    replaces_id: Mapped[int | None] = opt_ref("licences.id")  # a renewal is a new row; the old one keeps its dates
+    recorded_at: Mapped[datetime | None] = mapped_column(DateTime)
+    change_id: Mapped[int | None] = opt_ref("change_requests.id")
     unit: Mapped[Unit] = relationship()
 
 

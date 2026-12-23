@@ -1,6 +1,8 @@
 """Server drawn SVG. Positions come from stored results; nothing here calculates a score."""
 from __future__ import annotations
 
+import math
+
 from markupsafe import Markup, escape
 
 from .. import clock
@@ -18,8 +20,8 @@ def fmt(v: float | None) -> str:
 
 def band(low: float, high: float, grade: float | None, watch: float, track: float, wide: bool = False) -> Markup:
     """The grade as a dot inside its band, on one 0 to 100 scale with the two verdict lines."""
-    w, h, y = (560, 58, 22) if wide else (150, 20, 10)
-    sx = (w - 16 - (40 if wide else 0)) / 100
+    w, h, y = (270, 40, 11) if wide else (150, 20, 10)
+    sx = (w - 16) / 100
     def x(v: float) -> float:
         return round(8 + v * sx, 1)
     label = f"Band {low:.0f} to {high:.0f}" + (f", grade {int(grade + 1e-6)}" if grade is not None else ", grade withheld")
@@ -29,11 +31,10 @@ def band(low: float, high: float, grade: float | None, watch: float, track: floa
     for t in (watch, track):
         out.append(f'<line class="tick" x1="{x(t)}" x2="{x(t)}" y1="{y - 9}" y2="{y + 9}"/>')
     if grade is not None:
-        out.append(f'<circle class="dot" cx="{x(grade)}" cy="{y}" r="{7 if wide else 5}"/>')
+        out.append(f'<circle class="dot" cx="{x(grade)}" cy="{y}" r="{6 if wide else 5}"/>')
     if wide:
-        for v, text in ((0, "0"), (watch, f"Watch from {watch:.0f}"), (track, f"On track from {track:.0f}")):
-            anchor = "end" if v == watch else "start"
-            out.append(f'<text x="{x(v)}" y="{y + 28}" text-anchor="{anchor}">{text}</text>')
+        for v, anchor in ((0, "start"), (watch, "middle"), (track, "middle"), (100, "end")):
+            out.append(f'<text x="{x(v)}" y="{y + 25}" text-anchor="{anchor}">{v:.0f}</text>')
     return Markup("".join(out) + "</svg>")
 
 
@@ -49,22 +50,31 @@ def pillar_bar(v: float | None, low: float, high: float, floor: float) -> Markup
     return Markup("".join(out) + "</svg>")
 
 
+def nice(span: float) -> float:
+    """A round step that cuts the span into about five."""
+    raw = span / 5
+    p = 10.0 ** math.floor(math.log10(raw))
+    return next(m * p for m in (1, 2, 2.5, 5, 10) if m * p >= raw)
+
+
 def control_chart(points: list[Point], ch: Chart, unit: str, floor: float, target: float) -> Markup:
     if not points:
         return Markup("")
     w, h, left, right, top, bottom = 860, 300, 52, 92, 16, 34
     vals = [p.value for p in points] + [floor, target] + [v for v in ch.upper + ch.lower if v is not None]
     lo, hi = min(vals), max(vals)
-    pad = (hi - lo or 1) * 0.08
-    lo, hi = (max(0, lo - pad) if lo >= 0 else lo - pad), hi + pad
+    grid = nice(hi - lo or abs(hi) or 1.0)
+    lo, hi = math.floor(lo / grid) * grid, math.ceil(hi / grid) * grid
+    if lo == hi:
+        hi += grid
     step = (w - left - right) / max(1, len(points) - 1)
     def x(i: float) -> float:
         return round(left + i * step, 1)
     def y(v: float) -> float:
         return round(top + (hi - v) / (hi - lo) * (h - top - bottom), 1)
     out = [f'<svg class="chart" viewBox="0 0 {w} {h}" role="img" aria-label="Control chart, {escape(unit)}. The same figures are in the table below.">']
-    for i in range(5):
-        v = lo + (hi - lo) * i / 4
+    for i in range(round((hi - lo) / grid) + 1):
+        v = round(lo + grid * i, 9)
         out.append(f'<line class="grid" x1="{left}" x2="{w - right}" y1="{y(v)}" y2="{y(v)}"/><text x="{left - 8}" y="{y(v) + 4}" text-anchor="end">{fmt(v)}</text>')
     limits = [i for i, v in enumerate(ch.upper) if v is not None]
     if limits:
@@ -89,7 +99,7 @@ def control_chart(points: list[Point], ch: Chart, unit: str, floor: float, targe
         sig = ch.at(i)
         cls = "" if not sig else " good" if all(s.favourable for s in sig) else " bad"
         tip = f"{p.label}: {fmt(p.value)} {unit}" + (". Signal" if sig else "")
-        out.append(f'<g class="pt" tabindex="0" data-tip="{escape(tip)}"><circle class="hit" cx="{x(i)}" cy="{y(p.value)}" r="14"/>'
+        out.append(f'<g class="pt" data-tip="{escape(tip)}"><circle class="hit" cx="{x(i)}" cy="{y(p.value)}" r="14"/>'
                    f'<circle class="mark{cls}" cx="{x(i)}" cy="{y(p.value)}" r="{6 if sig else 4}"/></g>')
         if i % 3 == (len(points) - 1) % 3:
             month, year = p.label.split()
@@ -97,8 +107,8 @@ def control_chart(points: list[Point], ch: Chart, unit: str, floor: float, targe
     return Markup("".join(out) + "</svg>")
 
 
-def history(rows: list[tuple[str, float | None, float, float]], watch: float, track: float) -> Markup:
-    """Grade with its band over the cycles."""
+def history(rows: list[tuple[str, float | None, float, float]], watch: float, track: float, breaks: frozenset[str] = frozenset()) -> Markup:
+    """Grade with its band over the cycles. `breaks`: cycles in which the rules, not the hospital, changed."""
     w, h, left, right, top, bottom = 560, 190, 34, 72, 10, 28
     step = (w - left - right) / max(1, len(rows) - 1)
     def x(i: float) -> float:
@@ -113,6 +123,9 @@ def history(rows: list[tuple[str, float | None, float, float]], watch: float, tr
             out.append(f'<text x="{w - right + 8}" y="{y(v) + 4}">{name}</text>')
     out.append('<polygon class="area" points="' + " ".join([f"{x(i)},{y(r[3])}" for i, r in enumerate(rows)]
                + [f"{x(i)},{y(r[2])}" for i, r in reversed(list(enumerate(rows)))]) + '"/>')
+    for i, r in enumerate(rows):
+        if r[0] in breaks and i:
+            out.append(f'<line class="break" x1="{x(i - 0.5)}" x2="{x(i - 0.5)}" y1="{top}" y2="{h - bottom}"/>')
     run: list[str] = []
     for i, r in enumerate([*rows, ("", None, 0.0, 0.0)]):
         if r[1] is None:
@@ -124,7 +137,7 @@ def history(rows: list[tuple[str, float | None, float, float]], watch: float, tr
     for i, (p, g, lo, hi) in enumerate(rows):
         tip = f"{clock.label(p)}: " + (f"grade {int(g + 1e-6)}" if g is not None else "grade withheld") + f", band {lo:.0f} to {hi:.0f}"
         cy = y(g if g is not None else (lo + hi) / 2)
-        out.append(f'<g class="pt" tabindex="0" data-tip="{tip}"><circle class="hit" cx="{x(i)}" cy="{cy}" r="12"/>'
+        out.append(f'<g class="pt" data-tip="{tip}"><circle class="hit" cx="{x(i)}" cy="{cy}" r="12"/>'
                    + (f'<circle class="mark" cx="{x(i)}" cy="{cy}" r="4"/>' if g is not None else "") + "</g>")
         if i % 4 == (len(rows) - 1) % 4:
             m, yr = clock.label(p).split()

@@ -64,7 +64,11 @@ def facts(db: Session, tenant_id: int, period: str, at: datetime, frame: Frame,
         text = {"breach": f"{e.title}: {step} is overdue", "open": f"{e.title}: being handled, {step} pending"}[status]
         out.setdefault(e.unit_id, []).append(GateFact(status, e.unit_id, by_kind.get(step, ""), text, e.id, due))
     if "licence" in kinds:
-        for lic in db.scalars(select(Licence).where(Licence.tenant_id == tenant_id, Licence.valid_to < at.date())):
+        rows = db.scalars(select(Licence).where(Licence.tenant_id == tenant_id)).all()
+        renewed = {x.replaces_id for x in rows if x.recorded_at is None or x.recorded_at <= at}
+        for lic in rows:
+            if lic.valid_to >= at.date() or lic.id in renewed or (lic.recorded_at and lic.recorded_at > at):
+                continue
             out.setdefault(lic.unit_id, []).append(GateFact(
                 "breach", lic.unit_id, by_kind["licence"], f"{lic.name} lapsed on {lic.valid_to:%d %b %Y}"))
     for unit_id, code, statement in limit_breaches or []:

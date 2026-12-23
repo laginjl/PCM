@@ -23,7 +23,7 @@ from ..models import (
     User,
     WeightSet,
 )
-from . import access, audit
+from . import access, audit, setup
 from .compute import Cycle, frame_for
 from .errors import Forbidden, RuleError
 
@@ -34,7 +34,17 @@ KINDS = {
     "department_adjustment": ("Department adjustment", "department_adjustment"),
     "hospital_adjustment": ("Hospital adjustment", "hospital_adjustment"),
     "requirement": ("Critical Requirement", "requirement"),
+    "indicator": ("New local indicator", "local"),
+    "licence": ("Licence or renewal", "licence"),
+    "unit_new": ("New department", "structure"),
+    "unit_close": ("Close a department", "structure"),
+    "unit_activity": ("Activity in the roll up", "structure"),
+    "hospital_new": ("New hospital", "network"),
+    "group_standard": ("Group floor and target", "template"),
+    "group_weights": ("Group weights", "template"),
+    "core_indicator": ("New core indicator", "requirement"),
 }
+AT_ONCE = {"licence"}  # a dated document is a fact, not a rule, so it counts from the day it is confirmed
 ADJUSTMENT_REASONS = {"acuity": "Higher acuity", "complexity": "Case complexity", "teaching": "Teaching load"}
 
 
@@ -52,6 +62,8 @@ def _check(db: Session, kind: str, unit: Unit, kpi: Kpi | None, new: dict) -> tu
     """(what is in force now, the cleaned proposal), or the reason it cannot stand."""
     cycle = clock.next_cycle()
     c = Cycle(db, unit.tenant_id, cycle)
+    if kind in setup.CHECKS:
+        return setup.CHECKS[kind](db, unit, new, c)
     if kind == "weights":
         w = {p: round(_number(new.get(p), "Each weight") / 100, 6) for p in PILLARS}
         ws = c.weight_set(unit, "management")
@@ -102,7 +114,8 @@ def propose(db: Session, user: User, kind: str, unit: Unit, new: dict, reason: s
         raise RuleError("This is already in force.")
     dup = db.scalars(select(ChangeRequest).where(ChangeRequest.unit_id == unit.id, ChangeRequest.kind == kind,
                                                  ChangeRequest.status == "pending")).all()
-    if any(d.kpi_id == (kpi.id if kpi else None) and d.new.get("requirement_id") == clean.get("requirement_id") for d in dup):
+    about = ("requirement_id", "name", "template", "indicator_id", "licence_id")
+    if any(d.kpi_id == (kpi.id if kpi else None) and all(d.new.get(x) == clean.get(x) for x in about) for d in dup):
         raise RuleError("A proposal for this is already waiting for a decision.")
     r = ChangeRequest(tenant_id=unit.tenant_id, kind=kind, unit_id=unit.id, kpi_id=kpi.id if kpi else None, old=old, new=clean,
                       reason=reason.strip(), proposed_by_id=user.id, proposed_at=clock.now(), status="pending")
@@ -130,7 +143,7 @@ def decide(db: Session, user: User, r: ChangeRequest, approve: bool, note: str) 
     r.status, r.decided_by_id, r.decided_at = "approved" if approve else "refused", user.id, clock.now()
     r.decision_note = note.strip()
     if approve:
-        cycle = r.effective_cycle = clock.next_cycle()
+        cycle = r.effective_cycle = clock.review_period() if r.kind in AT_ONCE else clock.next_cycle()
         _apply(db, r, cycle, user)
     audit.record(db, r.tenant_id, user.id, f"change.{r.status}", "change", r.id, r.unit_id, kind=r.kind, note=r.decision_note,
                  effective=r.effective_cycle)
@@ -138,7 +151,9 @@ def decide(db: Session, user: User, r: ChangeRequest, approve: bool, note: str) 
 
 def _apply(db: Session, r: ChangeRequest, cycle: str, user: User) -> None:
     n = r.new
-    if r.kind == "weights":
+    if r.kind in setup.APPLY:
+        setup.APPLY[r.kind](db, r, cycle)
+    elif r.kind == "weights":
         # the rules may have moved since the proposal, so check again
         na = Cycle(db, r.tenant_id, cycle).weight_set(r.unit, "management").not_applicable
         errors = weight_errors(n, r.unit.unit_type, frame_for(db, r.tenant_id, cycle), frozenset(na))

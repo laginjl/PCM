@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PrecisionGate working demo</title>
-<meta name="claude:search" content="Working demonstration of PrecisionGate, a hospital governance platform built on Precision Care Management. Choose a person, from group chief executive to data entry staff, then enter evidence, sign judgements, decide proposals, handle critical events and run improvement actions for an invented three hospital group. Navy and white desktop application. Also known as the PCM software demo or Gate Grade Band demo.">
+<meta name="claude:search" content="Working demonstration of PrecisionGate, a hospital governance platform built on Precision Care Management. Choose a person, from group chief executive to data entry staff, then see what needs attention, enter evidence, sign judgements, decide proposals, handle critical events, run improvement actions, and set up hospitals, departments and people for an invented three hospital group. Navy and white desktop application. Also known as the PCM software demo or Gate Grade Band demo.">
 <link rel="stylesheet" href="static/app.css">
 <style>:root{color-scheme:light}
 #load{min-height:100vh;background:#142238;color:#e4ebf5;display:grid;place-content:center;padding:32px;gap:18px}#load img{width:280px;max-width:80vw}#load p{margin:0;font-size:1.1rem}
@@ -28,7 +28,7 @@
     if (busy) return; busy = true; $('busy').hidden = false; requestAnimationFrame(() => $('busy').classList.add('on'));
     const m = await ask({ method, path, body, referer: here });
     busy = false; $('busy').classList.remove('on'); $('busy').hidden = true; $('load').hidden = true; $('load').style.display = 'none';
-    if (m.error) { root.innerHTML = '<main><div class="panel"><h1>Something went wrong</h1><p id="err"></p><p><a class="btn" href="/">Start again</a></p></div></main>'; $('err').textContent = m.error.split('\n').filter(Boolean).pop(); return; }
+    if (m.error) { root.innerHTML = '<main><div class="box"><h1>Something went wrong</h1><p id="err"></p><p><a class="btn" href="/">Start again</a></p></div></main>'; $('err').textContent = m.error.split('\n').filter(Boolean).pop(); return; }
     const doc = new DOMParser().parseFromString(m.html, 'text/html');
     doc.querySelectorAll('img[src^="/"]').forEach(i => i.setAttribute('src', i.getAttribute('src').slice(1)));
     doc.querySelectorAll('noscript').forEach(e => e.remove());
@@ -37,7 +37,7 @@
     here = m.path; root.replaceChildren(...doc.body.childNodes);
     const top = root.querySelector('.top');
     if (top && stack.length) { const b = document.createElement('button'); b.className = 'alt'; b.type = 'button'; b.textContent = 'Back'; b.onclick = () => { const [p] = stack.pop(); go('GET', p.startsWith('/signin') ? '/' : p, '', true); }; top.prepend(b); }
-    scrollTo(0, 0); root.querySelector('[autofocus]')?.focus();
+    document.dispatchEvent(new Event('pg:page')); scrollTo(0, 0); root.querySelector('[autofocus]')?.focus();
   }
   document.addEventListener('click', e => {
     const a = e.target.closest('a[href]'); if (!a) return; const h = a.getAttribute('href');

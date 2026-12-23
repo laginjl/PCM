@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from .. import clock
 from ..models import LoginSession, User
 from . import audit
+from .errors import RuleError
 
 IDLE = timedelta(minutes=30)  # shared hospital workstations
 TOUCH = timedelta(minutes=1)
@@ -77,6 +78,24 @@ def current_user(db: Session, token: str | None) -> User | None:
     if t - s.last_seen_at > TOUCH:  # not on every page: a write for each view would make readers queue
         s.last_seen_at = t
     return user
+
+
+def end_sessions(db: Session, user: User) -> None:
+    for s in db.scalars(select(LoginSession).where(LoginSession.user_id == user.id, LoginSession.ended_at.is_(None))):
+        s.ended_at = clock.now()
+
+
+def change_password(db: Session, user: User, old: str, new: str, again: str) -> None:
+    if not _matches(old[:1000], user.password_hash):
+        raise RuleError("The current password is not right.")
+    if len(new) < 12 or len(new) > 200:
+        raise RuleError("Use at least twelve letters. A short sentence is easy to remember.")
+    if new != again:
+        raise RuleError("The two new passwords are not the same.")
+    if new == old or user.login in new.lower():
+        raise RuleError("Choose a password that is new and does not contain your sign in name.")
+    user.password_hash, user.must_change = hash_password(new), False
+    audit.record(db, user.tenant_id, user.id, "session.password_changed", "user", user.id)
 
 
 def sign_out(db: Session, token: str | None) -> None:

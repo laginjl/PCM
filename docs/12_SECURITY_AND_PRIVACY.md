@@ -21,6 +21,20 @@ Status: controls below are Implemented where stated. No outside security test or
 
 The event stores no user, but a sign in record for that time exists. This is confidential, not anonymous, and staff must be told.
 
+## Security release gate
+
+Status: Proposed. No real hospital data until every line is done and signed by a named person. None is complete.
+
+1. Second step at sign in
+2. Encryption in transit and at rest with managed keys
+3. Row level separation of customers in the database
+4. Newest audit seal copied outside the system
+5. Recovery drill at real size
+6. Outside security test, faults fixed
+7. Retention, sharing and deletion rules
+8. Legal review of controller and processor duties
+9. Incident response plan
+
 ## Before real data
 
 Two factor sign in, single sign on, encryption in transit and at rest with managed keys, row level security, retention and deletion rules, a check for names typed into notes, alerts, incident plan, ASVS 5.0.0 review, penetration test, legal review of controller and processor duties, and a data protection notice.

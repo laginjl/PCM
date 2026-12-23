@@ -11,5 +11,8 @@ Earlier founder decisions are in `DECISIONS.md`. Where they differ from PCM Vers
 | D 05 | 2026-12-22 | Evidence and results are added, never rewritten | Articles 9, 25 and 26 | Implemented |
 | D 06 | 2026-12-22 | Audit sealed with a key outside the database | Administrators must not alter outcomes silently | Implemented |
 | D 07 | 2026-12-22 | A department head cannot change weights alone | Articles 23 and 24 | Pending the Product Owner |
+| D 10 | 2026-12-23 | Six menu items built around the working day | Founder's redesign mandate | Implemented |
+| D 11 | 2026-12-23 | Method closed by default, uncertainty always shown | Simple must not mislead, Articles 18 and 21 | Implemented |
+| D 12 | 2026-12-23 | Setup changes use the same change control as rules | Articles 24 and 25 | Implemented, authority readings AS 09 to AS 12 pending |
 | D 08 | 2026-12-22 | No AI in stage 1 | Rules and audit must be stable first | Implemented |
 | D 09 | 2026-12-22 | Last seen time of a session is written at most once a minute | A write on every page made readers queue | Tested |

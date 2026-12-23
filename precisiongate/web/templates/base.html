@@ -1,9 +1,13 @@
 {% import "_m.html" as m with context %}<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% block title %}{% endblock %} · PrecisionGate</title>
 <link rel="icon" href="/static/favicon.svg"><link rel="stylesheet" href="/static/app.css?v={{ asset }}"><script src="/static/app.js?v={{ asset }}" defer></script></head>
-<body><a class="skip" href="#main">Skip to content</a><div class="shell"><div class="side"><a href="/"><img src="/static/logo-horizontal-white.svg" alt="PrecisionGate"></a><nav aria-label="Main">
-{% for g, links in nav %}<h2>{{ g }}</h2>{% for p, n in links %}<a href="{{ p }}"{% if path == p %} aria-current="page"{% endif %}>{{ n }}</a>{% endfor %}{% endfor %}</nav></div>
-<div><header class="top">{% if ctx.can('scores.view') %}<form class="find" action="/search" role="search"><input type="search" name="q" aria-label="Search units and indicators" placeholder="Search units and indicators"></form>{% endif %}
-<span class="mute">Cycle under review: <b>{{ period|period }}</b></span><div class="who">{{ user.name }}<small>{{ user.title }}</small></div><form method="post" action="/signout"><button class="alt">{{ 'Change person' if demo else 'Sign out' }}</button></form></header>
-{% if tenant.synthetic %}<div class="syn"><b>Synthetic data.</b> The hospitals, people and figures are invented. Scoring settings are provisional and not validated.</div>{% endif %}
-<main id="main">{% if ok %}<div class="ok" role="status">{{ ok }}</div>{% endif %}{% block main %}{% endblock %}</main></div></div></body></html>
+<body><a class="skip" href="#main">Skip to content</a><div class="shell">
+<div class="side"><a class="logo" href="/"><img src="/static/logo-horizontal-white.svg" alt="PrecisionGate, home"><img class="mark-only" src="/static/symbol-white.svg" alt=""></a>
+<nav aria-label="Main">{% for s in nav %}<a href="{{ s.path }}"{% if s.key == section %} aria-current="{{ 'page' if path == s.path else 'true' }}"{% endif %}>{{ m.ico(s.key) }}<span>{% if s.key == 'admin' %}Admin<span class="rest">istration</span>{% else %}{{ s.name }}{% endif %}</span>{% if s.count %}<span class="cnt" title="{{ s.count }} open">{{ s.count }}<span class="sr"> open</span></span>{% endif %}</a>{% endfor %}</nav></div>
+<div><header class="top">{% if ctx.can('scores.view') %}<form class="find" action="/search" role="search"><input type="search" name="q" aria-label="Search units and indicators" placeholder="Search units and indicators" data-find></form>{% endif %}
+<span class="cyc">Reviewing <b>{{ period|period }}</b></span>
+<details class="me"><summary><span class="av" aria-hidden="true">{{ user.name.split()|map('first')|join }}</span><span class="nm">{{ user.name }}</span><span class="sr"> Your account</span></summary><div class="pop"><p><b>{{ user.name }}</b><br><span class="mute">{{ user.title }}</span></p><form method="post" action="/signout"><button class="alt">{{ 'Change person' if demo else 'Sign out' }}</button></form></div></details></header>
+{% if tenant.synthetic %}<div class="syn"><b>Demonstration.</b> Invented hospitals, people and figures. Scoring settings are provisional.</div>{% endif %}
+<main id="main" tabindex="-1">{% if ok %}<div class="ok" role="status">{{ ok }}</div>{% endif %}
+{% if tabs|length > 1 %}<nav class="subnav" aria-label="{{ section_name }}">{% for p, n in tabs %}<a href="{{ p }}"{% if p == tab %} aria-current="page"{% endif %}>{{ n }}</a>{% endfor %}</nav>{% endif %}
+{% block main %}{% endblock %}</main></div></div></body></html>

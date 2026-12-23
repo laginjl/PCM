@@ -1,30 +1,21 @@
-"""The web interface. Views read stored results and call services; they never compute a score."""
+"""The everyday pages. Views read stored results and call services; they never compute a score."""
 from __future__ import annotations
 
 import hashlib
-import math
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
-from pathlib import Path
-from urllib.parse import urlsplit
 
-from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session, selectinload
-from starlette import concurrency
+from sqlalchemy.orm import selectinload
 from starlette.applications import Starlette
-from starlette.requests import Request
-from starlette.responses import HTMLResponse, RedirectResponse, Response
+from starlette.responses import Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from .. import clock
-from .. import db as database
 from ..domain import ggb, spc
-from ..domain.frame import PILLAR_LABELS, PILLARS
-from ..domain.measure import APPLICABILITY_LABELS, MEASURE_KINDS, STATE_LABELS
+from ..domain.frame import PILLARS
 from ..models import (
-    AttentionPolicy,
     AuditEvent,
     CareAction,
     ChangeRequest,
@@ -57,171 +48,35 @@ from ..services import (
     gate,
     intelligence,
     judging,
+    setup,
 )
 from ..services.errors import Forbidden, RuleError
-from . import figures
+from . import admin
+from .core import COOKIE, HERE, Ctx, Missing, cards, env, go, opens, place, view
 
-HERE = Path(__file__).parent
-COOKIE = "pg_session"
-OK = {
-    "signed": "Signed. Your name and the time are in the record.",
-    "decided": "Decision recorded.",
-    "proposed": "Proposal sent for a decision. Nothing changes until it is approved, and then only from the next cycle.",
-    "entered": "Figure recorded. The quality head will check it against the source.",
-    "checked": "Check recorded. Results have been worked out again.",
-    "reported": "Thank you. The event is reported. Reporting never lowers a unit's standing.",
-    "updated": "Recorded.",
-    "care": "Recorded. The action has moved on.",
-    "access": "Access updated.",
-}
-env = Environment(loader=FileSystemLoader(HERE / "templates"), autoescape=select_autoescape(), undefined=StrictUndefined,
-                  trim_blocks=True, lstrip_blocks=True)
-env.globals.update(PILLARS=PILLARS, PILLAR_LABELS=PILLAR_LABELS, STATE_LABELS=STATE_LABELS, APPLICABILITY_LABELS=APPLICABILITY_LABELS,
-                   VERDICT_LABELS=ggb.VERDICT_LABELS, BASIS_LABELS=intelligence.BASIS_LABELS, ROLES=access.ROLES, KINDS=changes.KINDS,
-                   ADJUSTMENT_REASONS=changes.ADJUSTMENT_REASONS, STAGES=intelligence.STAGES, MEASURE_KINDS=MEASURE_KINDS,
-                   SPC_METHODS=spc.METHODS, fig=figures, clock=clock, ggb=ggb)
-env.filters["num"] = figures.fmt
-env.filters["period"] = clock.label
-env.filters["pillar_names"] = lambda ps: " and ".join(PILLAR_LABELS[p] for p in ps)
-env.filters["day"] = lambda d: f"{d.day} {d:%b %Y}" if d else ""
-env.filters["when"] = lambda d: f"{(d + clock.LOCAL_OFFSET).day} {d + clock.LOCAL_OFFSET:%b %Y, %H:%M}" if d else ""
-env.filters["points"] = lambda g: math.floor(g + 1e-6)
+# ------------------------------------------------------------------- sign in
 
-
-class Ctx:
-    def __init__(self, db: Session, request: Request, user: User | None, form: dict[str, str]):
-        self.db, self.request, self.user_or_none, self.form = db, request, user, form
-        self.period = clock.review_period()
-        self.token: str | None = None
-
-    @property
-    def user(self) -> User:
-        assert self.user_or_none is not None
-        return self.user_or_none
-
-    @property
-    def query(self):
-        return self.request.query_params
-
-    def get(self, model, name: str = "id"):
-        """A record by the number in the address, only inside the person's own organisation."""
-        try:
-            row = self.db.get(model, int(self.request.path_params[name]))
-        except (OverflowError, ValueError):
-            row = None
-        if row is None or getattr(row, "tenant_id", self.user.tenant_id) != self.user.tenant_id:
-            raise Missing
-        return row
-
-    def can(self, action: str, unit: Unit | None = None) -> bool:
-        return access.can(self.user, action, unit)
-
-    def unit(self, uid: str | None) -> Unit:
-        try:
-            u = self.db.get(Unit, int(uid or 0))
-        except (ValueError, OverflowError):
-            u = None
-        if u is None or u.tenant_id != self.user.tenant_id:
-            raise Missing
-        return u
-
-    def render(self, template: str, code: int = 200, /, **kw) -> Response:
-        u = self.user_or_none
-        base = {"ctx": self, "user": u, "period": self.period, "path": self.request.url.path, "ok": OK.get(self.query.get("ok", "")),
-                "tenant": self.db.get(Tenant, u.tenant_id) if u else None, "nav": nav(u) if u else [], "demo": auth.demo_mode(),
-                "frame": compute.frame_for(self.db, u.tenant_id, self.period) if u else None}
-        return HTMLResponse(env.get_template(template).render(base | kw), code)
-
-
-class Missing(Exception):
-    pass
-
-
-NAV = [
-    ("Decide", [("/command", "Command centre", "scores.view"), ("/attention", "Attention", "scores.view"), ("/care", "Improvement actions", "scores.view"),
-                ("/changes", "Proposals", "scores.view")]),
-    ("Watch", [("/organisation", "Organisation", "scores.view"), ("/gate", "Critical gate", None), ("/compare", "League comparison", "league.view")]),
-    ("Evidence", [("/evidence", "Evidence", None), ("/registry", "Indicator registry", "scores.view")]),
-    ("Govern", [("/rules", "Rules and authority", "scores.view"), ("/people", "People and access", "people"), ("/audit", "Audit trail", "audit.view")]),
+PERSONAS = [
+    ("The group", ["ceo", "gquality", "council", "auditor", "board", "it"]),
+    ("City hospital", ["director.city", "quality.city", "hod.emergency.city", "hod.intensive.city"]),
+    ("Riverside hospital", ["director.riverside", "quality.riverside", "hod.internal.riverside", "staff.internal.riverside"]),
+    ("Teaching hospital", ["director.teaching", "hod.laboratory.teaching"]),
 ]
 
 
-def nav(user: User) -> list:
-    def show(need: str | None) -> bool:
-        if need == "people":
-            return access.can(user, "access.hospital") or access.can(user, "access.group") or access.can(user, "audit.view")
-        if need is None:
-            return any(r.role != "it_admin" for r in access.active_roles(user))
-        return access.can(user, need)
-    return [(g, kept) for g, items in NAV if (kept := [(p, n) for p, n, need in items if show(need)])]
+def personas(c: Ctx) -> list[tuple[str, list[User]]]:
+    """The people a visitor of the demonstration can be, and anyone added during the visit."""
+    if not auth.demo_mode():
+        return []
+    rows = {u.login: u for u in c.db.scalars(select(User).where(User.login.in_([w for _, want in PERSONAS for w in want]), User.active))}
+    added = c.db.scalars(select(User).join(Tenant, Tenant.id == User.tenant_id).where(User.must_change, User.active, Tenant.synthetic).order_by(User.id)).all()
+    return [(title, [rows[w] for w in want if w in rows]) for title, want in PERSONAS] + [("Added by you", list(added))]
 
-
-def headers(r: Response) -> Response:
-    r.headers["Content-Security-Policy"] = ("default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; form-action 'self'; "
-                                            "base-uri 'none'; frame-ancestors 'none'")
-    r.headers["X-Content-Type-Options"] = "nosniff"
-    r.headers["Referrer-Policy"] = "same-origin"
-    r.headers["Cache-Control"] = "no-store"
-    return r
-
-
-def same_origin(request: Request) -> bool:
-    src = request.headers.get("origin") or request.headers.get("referer") or ""
-    return urlsplit(src).netloc == request.headers.get("host", "")
-
-
-def view(fn: Callable[[Ctx], Response], public: bool = False):
-    """One transaction for each request: it commits only when the view succeeds."""
-    async def endpoint(request: Request) -> Response:
-        form: dict[str, str] = {}
-        if request.method == "POST":
-            if not same_origin(request):
-                return headers(HTMLResponse("This request did not come from PrecisionGate.", 403))
-            form = {k: v for k, v in (await request.form(max_files=0, max_fields=200)).items() if isinstance(v, str)}
-        return headers(await concurrency.run_in_threadpool(handle, request, form))
-
-    def handle(request: Request, form: dict[str, str]) -> Response:
-        with database.session() as db:
-            token = request.cookies.get(COOKIE)
-            user = auth.current_user(db, token)
-            ctx = Ctx(db, request, user, form)
-            ctx.token = token
-            if user is None and not public:
-                return RedirectResponse("/signin", 303)
-            try:
-                if user is not None:
-                    db.commit()  # keeps the session alive even when the action itself is refused
-                r = fn(ctx)
-                db.commit()
-                return r
-            except Missing:
-                db.rollback()
-                return ctx.render("message.html", 404, title="Not found", text="There is nothing at this address that you can open.")
-            except Forbidden as e:
-                db.rollback()
-                return ctx.render("message.html", 403, title="Not allowed", text=str(e))
-            except RuleError as e:
-                db.rollback()
-                return ctx.render("message.html", 400, title="Not recorded", text=str(e))
-    return endpoint
-
-
-def go(path: str, ok: str = "") -> Response:
-    return RedirectResponse(path + (("&" if "?" in path else "?") + "ok=" + ok if ok else ""), 303)
-
-
-# ------------------------------------------------------------------- sign in
 
 def signin_page(c: Ctx) -> Response:
     if c.user_or_none:
         return go("/")
-    people = []
-    if auth.demo_mode():
-        want = ["ceo", "gquality", "council", "board", "director.city", "quality.city", "hod.emergency.city", "hod.intensive.city", "director.riverside",
-                "quality.riverside", "hod.internal.riverside", "staff.internal.riverside", "director.teaching", "hod.laboratory.teaching", "auditor"]
-        rows = {u.login: u for u in c.db.scalars(select(User).where(User.login.in_(want)))}
-        people = [rows[w] for w in want if w in rows]
-    return c.render("signin.html", people=people, failed=False)
+    return c.render("signin.html", groups=personas(c), failed=False)
 
 
 def signin(c: Ctx) -> Response:
@@ -232,7 +87,7 @@ def signin(c: Ctx) -> Response:
         token = auth.sign_in(c.db, c.form.get("login", ""), c.form.get("password", ""))
     if token is None:
         c.db.commit()
-        return c.render("signin.html", 401, people=[], failed=True)
+        return c.render("signin.html", 401, groups=[], failed=True)
     if c.token:
         auth.sign_out(c.db, c.token)
     r = go("/")
@@ -247,10 +102,19 @@ def signout(c: Ctx) -> Response:
     return r
 
 
-def home(c: Ctx) -> Response:
-    if not nav(c.user):
-        return c.render("message.html", title="System administration", text="Your role keeps the system running. It does not open governance results or change them.")
-    return go("/command" if access.sees_scores(c.user) else "/evidence")
+def password_page(c: Ctx) -> Response:
+    if auth.demo_mode():
+        return go("/")
+    return c.render("password.html", failed="")
+
+
+def password(c: Ctx) -> Response:
+    f = c.form
+    try:
+        auth.change_password(c.db, c.user, f.get("old", ""), f.get("new", ""), f.get("again", ""))
+    except RuleError as e:
+        return c.render("password.html", 400, failed=str(e))
+    return go("/", "password")
 
 
 # --------------------------------------------------------------------- reading
@@ -265,21 +129,6 @@ def pick_period(c: Ctx) -> str:
     return p if p in known else c.period
 
 
-def cards(c: Ctx, units: list[Unit], period: str, view_name: str) -> list[dict]:
-    """Everything a GGB panel needs, for many units at once."""
-    js = {j.unit_id: j for j in c.db.scalars(select(Judgement).where(
-        Judgement.unit_id.in_([u.id for u in units]), Judgement.period == period, Judgement.current)
-        .options(selectinload(Judgement.scores), selectinload(Judgement.frame)))}
-    return [card(c, u, js[u.id], view_name) for u in units if u.id in js]
-
-
-def card(c: Ctx, u: Unit, j: Judgement, view_name: str) -> dict:
-    s = next(x for x in j.scores if x.view == view_name)
-    f = compute.Frame.from_dict(j.frame.constants)
-    r = compute.result_of(s)
-    return {"unit": u, "j": j, "s": s, "r": r, "frame": f, "verdict": ggb.verdict(r.grade, f), "reliable": r.reliable(f)}
-
-
 def waiting(c: Ctx) -> dict:
     u = c.user
     mine = c.db.scalars(select(Judgement).join(Unit, Judgement.unit_id == Unit.id).where(
@@ -291,35 +140,113 @@ def waiting(c: Ctx) -> dict:
     return {"sign": [j for j in mine if judging.may_sign(u, j)], "disputes": disputes, "proposals": props, "verify": evidence.waiting(c.db, u)}
 
 
-def command(c: Ctx) -> Response:
+def task(cls: str, label: str, title: str, href: str, where: str = "", due: date | None = None) -> dict:
+    return {"cls": cls, "label": label, "title": title, "href": href, "where": where, "due": due}
+
+
+def entries(c: Ctx) -> tuple[list[dict], list]:
+    """Figures this person still has to enter, and those already sent."""
+    enter, sent = [], []
+    for k in compute.Cycle(c.db, c.user.tenant_id, c.period).kpis:
+        if k.enterer_id != c.user.id:
+            continue
+        e = evidence.newest(c.db, k, c.period)
+        if e is None:
+            enter.append(task("pending", "Enter", k.indicator.spec.name, f"/evidence/kpi/{k.id}", place(k.unit), clock.due_date(c.period, k.due_day)))
+        elif not e.validations[-1].accepted:
+            enter.insert(0, task("below_floor", "Sent back", k.indicator.spec.name, f"/evidence/kpi/{k.id}", e.validations[-1].note, clock.due_date(c.period, k.due_day)))
+        else:
+            sent.append((k, e))
+    return enter, sent
+
+
+def my_tasks(c: Ctx, mine: list[GiItem]) -> list[dict]:
+    """One list, in the order of importance: the gate, what only this person can sign or approve, then the rest."""
+    def item(i: GiItem) -> dict:
+        cls, label = (("breach", "Breach") if i.detail["rule"] == "breach" else ("open", "Open event")) if i.basis == "gate" else (
+            ("watch", "Missing data") if i.detail["rule"] == "incomplete" else {"level": ("below_floor", "Low result"), "change": ("watch", "Got worse"), "record": ("watch", "Hidden"),
+                                                                                "escalation": ("below_floor", "Overdue")}[i.basis])
+        return task(cls, label, i.headline, f"/item/{i.id}", place(i.unit), i.deadline)
+    todo = waiting(c)
+    out = [item(i) for i in mine if i.basis in ("gate", "escalation")]
+    out += [task("pending", "Decide", f"{j.signed_by.name} disagrees with the result", f"/unit/{j.unit_id}", j.unit.name) for j in todo["disputes"] if j.signed_by]
+    out += [task("pending", "Approve", f"{changes.KINDS[r.kind][0]}: {r.kpi.indicator.spec.name if r.kpi else r.new.get('name') or r.unit.name}", f"/change/{r.id}",
+                 f"{place(r.unit)}. From {r.proposed_by.name}") for r in todo["proposals"]]
+    if n := len(todo["verify"]):
+        out.append(task("pending", "Check", f"{n} figure{'s' if n > 1 else ''} to check against the source", "/evidence", ", ".join(sorted({e.kpi.unit.name for e in todo["verify"]}))))
+    out += [task("pending", "Sign", f"The result of {j.unit.name}", f"/unit/{j.unit_id}", clock.label(j.period)) for j in todo["sign"]]
+    actions = c.db.scalars(select(CareAction).where(CareAction.owner_id == c.user.id, CareAction.stage.in_(("calibrate", "analyze", "refine", "execute"))))
+    out += [task("pending", "Improve", a.action or a.kpi.indicator.spec.name, f"/care/{a.id}", place(a.unit), a.deadline if a.stage in ("refine", "execute") else None) for a in actions]
+    return out + [item(i) for i in mine if i.basis not in ("gate", "escalation")]
+
+
+def recently(c: Ctx) -> list[tuple]:
+    """The last things that were finished, decided or reported where this person can see."""
+    ids = {u.id for u in access.visible_units(c.user)}
+    t = c.user.tenant_id
+    out: list = []
+    for a in c.db.scalars(select(CareAction).where(CareAction.tenant_id == t, CareAction.closed_at.is_not(None)).order_by(CareAction.closed_at.desc()).limit(20)):
+        out.append((a.closed_at, f"Proven and closed: {a.action}", f"/care/{a.id}", a.unit))
+    for r in c.db.scalars(select(ChangeRequest).where(ChangeRequest.tenant_id == t, ChangeRequest.decided_at.is_not(None)).order_by(ChangeRequest.decided_at.desc()).limit(20)):
+        out.append((r.decided_at, f"{changes.KINDS[r.kind][0]} {r.status}", f"/change/{r.id}", r.unit))
+    for e in c.db.scalars(select(CriticalEvent).where(CriticalEvent.tenant_id == t, CriticalEvent.critical).order_by(CriticalEvent.reported_at.desc()).limit(20)):
+        when, what = max((x, n) for x, n in ((e.reported_at, "Reported"), (e.contained_at, "Contained"), (e.reviewed_at, "Reviewed")) if x)
+        out.append((when, f"{what}: {e.title}", f"/event/{e.id}", e.unit))
+    return [(d, text, href, place(u)) for d, text, href, u in sorted((x for x in out if x[3].id in ids), key=lambda x: x[0], reverse=True)[:5]]
+
+
+def headline(x: dict | None, n: int) -> str:
+    """The position in one sentence, without a number."""
+    if x is None:
+        return "No result yet. It appears after the first month of figures."
+    g = x["r"].gate
+    state = ("too few figures have arrived to judge the rest" if not x["reliable"] else
+             {ggb.ON_TRACK: "the rest is on track", ggb.WATCH: "the rest needs watching", ggb.ACT_NOW: "the rest needs action now"}[x["verdict"]])
+    if g.breaches:
+        return f"{g.breaches} critical requirement{'s have' if g.breaches > 1 else ' has'} failed, and {state}."
+    text = state.replace("the rest is", "On track,").replace("the rest needs", "Needs").replace("to judge the rest", "to judge the result")
+    text = {"On track, on track": "On track"}.get(text, text)
+    return text[0].upper() + text[1:] + (". No critical requirement has failed." if not g.open_events else f", with {g.open_events} critical event{'s' if g.open_events > 1 else ''} being handled.")
+
+
+def overview(c: Ctx) -> Response:
+    if not opens(c.user, None):
+        return go("/admin/system") if c.can("system.view") else c.render("message.html", 403, title="No access", text="Your access has ended. Ask the hospital director.")
+    if not access.sees_scores(c.user):
+        enter, sent = entries(c)
+        ids = {u.id for u in access.visible_units(c.user, "event.report")}
+        f = compute.frame_for(c.db, c.user.tenant_id, c.period)
+        rows = [(e, *gate.event_status(e, clock.now(), f, {"containment", "review"})) for e in c.db.scalars(
+            select(CriticalEvent).where(CriticalEvent.tenant_id == c.user.tenant_id).order_by(CriticalEvent.occurred_at.desc()).limit(100)) if e.unit_id in ids]
+        top = access.home_unit(c.user)
+        return c.render("today.html", place=place(top) if top else "", enter=enter, sent=sent, events=rows, may_report=c.can("event.report"))
+    top = access.home_unit(c.user)
+    assert top is not None
+    items = [i for i in intelligence.visible_items(c.db, c.user, c.period) if i.status == "open"]
+    mine = [i for i in items if i.owner_id == c.user.id]
+    me = next(iter(cards(c, [top], c.period, "league")), None)
+    tasks = my_tasks(c, mine)
+    return c.render("overview.html", top=top, me=me, prev=next(iter(cards(c, [top], clock.shift(c.period, -1), "league")), None), headline=headline(me, len(tasks)), tasks=tasks,
+                    others=[i for i in items if i.owner_id != c.user.id], below=cards(c, list(top.children), c.period, "league"), recent=recently(c),
+                    **indicator_rows(c, top, c.period, "league"))
+
+
+def indicator_rows(c: Ctx, u: Unit, p: str, v: str) -> dict:
+    evs = {e.kpi_id: e for e in c.db.scalars(select(Evaluation).join(Kpi).where(Kpi.unit_id == u.id, Evaluation.period == p, Evaluation.view == v)
+                                             .options(selectinload(Evaluation.performance), selectinload(Evaluation.construct),
+                                                      selectinload(Evaluation.standard)).order_by(Evaluation.id))}
+    kpis = c.db.scalars(select(Kpi).join(Indicator).join(MetricSpec).where(Kpi.unit_id == u.id, MetricSpec.effective_cycle <= p)
+                        .options(selectinload(Kpi.indicator).selectinload(Indicator.spec))).all()
+    return {"evs": evs, "kpis": [k for k in kpis if not k.indicator.held_out and (k.indicator.core or v == "management")], "held": [k for k in kpis if k.indicator.held_out]}
+
+
+def performance(c: Ctx) -> Response:
     top = access.home_unit(c.user)
     if top is None or not c.can("scores.view", top):
         raise Forbidden("You do not see results in this product.")
-    v = pick_view(c)
-    me = cards(c, [top], c.period, v)
-    items = [i for i in intelligence.visible_items(c.db, c.user, c.period) if i.status == "open"]
-    return c.render("command.html", top=top, me=me[0] if me else None, below=cards(c, list(top.children), c.period, v), items=items[:6],
-                    total=len(items), todo=waiting(c), view=v)
-
-
-def organisation(c: Ctx) -> Response:
-    units = access.visible_units(c.user)
-    if not units:
-        raise Forbidden("You do not see results in this product.")
-    q = c.query.get("q", "").strip().lower()
-    by = {x["unit"].id: x for x in cards(c, units, c.period, "league")}
-    ids = {u.id for u in units}
-    rows = []
-
-    def walk(u: Unit, depth: int) -> None:
-        if u.id in by and (not q or q in u.name.lower()):
-            rows.append((0 if q else depth, by[u.id]))
-        for k in u.children:
-            walk(k, depth + 1)
-    for u in units:
-        if u.parent_id not in ids:
-            walk(u, 0)
-    return c.render("organisation.html", rows=rows, q=q)
+    if not cards(c, [top], c.period, "league"):
+        return c.render("message.html", title="No results yet", text="Results appear here after the first month of figures.")
+    return go(f"/unit/{top.id}")
 
 
 def unit_page(c: Ctx) -> Response:
@@ -331,15 +258,13 @@ def unit_page(c: Ctx) -> Response:
         raise Missing
     x = got[0]
     kids = cards(c, list(u.children), p, v)
-    evs = {e.kpi_id: e for e in c.db.scalars(select(Evaluation).join(Kpi).where(Kpi.unit_id == u.id, Evaluation.period == p, Evaluation.view == v)
-                                             .options(selectinload(Evaluation.performance), selectinload(Evaluation.construct),
-                                                      selectinload(Evaluation.standard)).order_by(Evaluation.id))}
-    kpis = c.db.scalars(select(Kpi).where(Kpi.unit_id == u.id).options(selectinload(Kpi.indicator).selectinload(Indicator.spec))).all()
     past = c.db.scalars(select(Judgement).where(Judgement.unit_id == u.id, Judgement.current, Judgement.period <= p)
                         .options(selectinload(Judgement.scores)).order_by(Judgement.period)).all()
     hist = [(j.period, s.grade, s.band_low, s.band_high) for j in past for s in j.scores if s.view == v]
+    old = clock.shift(p, -1)
+    items = [i for i in intelligence.visible_items(c.db, c.user, p) if i.status == "open" and i.unit_id in {d.id for d in access.descendants(u)}] if p == c.period else []
     facts = []
-    if p == c.period:
+    if p == c.period and not items:
         at = min(clock.now(), clock.period_end(clock.shift(p, 1)))
         inside = {d.id for d in access.descendants(u)}
         cyc = compute.Cycle(c.db, u.tenant_id, p)
@@ -348,9 +273,22 @@ def unit_page(c: Ctx) -> Response:
     cycles = c.db.scalars(select(Judgement.period).where(Judgement.unit_id == u.id).distinct().order_by(Judgement.period.desc())).all()
     revisions = c.db.scalars(select(Judgement).where(Judgement.unit_id == u.id, Judgement.period == p).order_by(Judgement.revision.desc())).all()
     trail = [a for a in reversed(access.lineage(u)) if c.can("scores.view", a)]
-    return c.render("unit.html", x=x, u=u, kids=kids, evs=evs, kpis=[k for k in kpis if not k.indicator.held_out], held=[k for k in kpis if k.indicator.held_out],
-                    hist=hist, facts=sorted(facts, key=lambda t: t[1].status != "breach"), view=v, cycle=p, cycles=cycles,
+    return c.render("unit.html", x=x, u=u, kids=kids, prev=next(iter(cards(c, [u], old, v)), None), items=items, breaks=rule_breaks(past, v), can_propose=c.can("local.propose", u) and u.level != "hospital",
+                    **indicator_rows(c, u, p, v), hist=hist, facts=sorted(facts, key=lambda t: t[1].status != "breach"), view=v, cycle=p, cycles=cycles,
                     revisions=revisions, trail=trail, may_sign=judging.may_sign(c.user, x["j"]), may_decide=judging.may_decide(c.user, x["j"]))
+
+
+def rule_breaks(past, v: str) -> frozenset[str]:
+    """Months in which the frame, the weights, the standards or the set of indicators differ from the month before (Article 22)."""
+    out, last = set(), None
+    for j in past:
+        s = next(x for x in j.scores if x.view == v)
+        rules = (j.frame_id, sorted(s.weights.items()), sorted((i["key"], i.get("standard_id")) for i in s.inputs.get("items", [])),
+                 sorted((i["unit_id"], i["activity"], i["adjustment"]) for i in s.inputs.get("children", [])))
+        if last is not None and rules != last:
+            out.add(j.period)
+        last = rules
+    return frozenset(out)
 
 
 def judgement_sign(c: Ctx) -> Response:
@@ -388,27 +326,28 @@ def kpi_page(c: Ctx) -> Response:
     ev = c.db.scalars(select(Evidence).where(Evidence.kpi_id == k.id).order_by(Evidence.id.desc()).limit(8)).all()
     cons = dict(compute.series(c.db, k, c.period))
     care = c.db.scalars(select(CareAction).where(CareAction.kpi_id == k.id).order_by(CareAction.id.desc())).all()
-    return c.render("kpi.html", k=k, sp=k.indicator.spec, pts=pts, ch=ch, std=cyc.standard(k, "league"), local=cyc.standard(k, "management"), now=now,
+    item = next((i for i in intelligence.visible_items(c.db, c.user, c.period) if i.kpi_id == k.id and i.status == "open"), None)
+    return c.render("kpi.html", trail=[a for a in reversed(access.lineage(k.unit)) if c.can("scores.view", a)], item=item, running=next((a for a in care if a.stage != "closed"), None),
+                    can_propose=c.can("local.propose", k.unit), k=k, sp=k.indicator.spec, pts=pts, ch=ch, std=cyc.standard(k, "league"), local=cyc.standard(k, "management"), now=now,
                     evidence=ev, cons=cons, care=care, held=held, rules=spc.RULE_SET)
 
 
 # -------------------------------------------------------------------- evidence
 
 def evidence_page(c: Ctx) -> Response:
-    mine = c.db.scalars(select(Kpi).where(Kpi.enterer_id == c.user.id).options(selectinload(Kpi.indicator).selectinload(Indicator.spec))).all()
-    got = {k.id: evidence.newest(c.db, k, c.period) for k in mine}
-    rows = []
+    enter, sent = entries(c)
+    rows, missing, total, q = [], [], 0, c.query.get("q", "").strip()
     if c.can("scores.view"):
         ids = {u.id for u in access.visible_units(c.user)}
-        q = c.query.get("q", "").strip().lower()
-        for e in c.db.scalars(select(Evidence).where(Evidence.tenant_id == c.user.tenant_id, Evidence.period == c.period)
-                              .options(selectinload(Evidence.validations), selectinload(Evidence.kpi).selectinload(Kpi.unit)).order_by(Evidence.id.desc())):
-            if e.kpi.unit_id in ids and (not q or q in f"{e.kpi.unit.name} {e.kpi.indicator.spec.name} {e.source_system}".lower()):
-                rows.append(e)
-    cyc = compute.Cycle(c.db, c.user.tenant_id, c.period)
-    ids = {u.id for u in access.visible_units(c.user)} if c.can("scores.view") else set()
-    missing = [k for k in cyc.kpis if k.unit_id in ids and k.id not in cyc.evidence and k.id not in cyc.na]
-    return c.render("evidence.html", mine=mine, got=got, check=evidence.waiting(c.db, c.user), rows=rows, missing=missing, q=c.query.get("q", ""))
+        rows = [e for e in c.db.scalars(select(Evidence).where(Evidence.tenant_id == c.user.tenant_id, Evidence.period == c.period).options(
+            selectinload(Evidence.validations), selectinload(Evidence.kpi).selectinload(Kpi.unit)).order_by(Evidence.id.desc())) if e.kpi.unit_id in ids]
+        cyc = compute.Cycle(c.db, c.user.tenant_id, c.period)
+        due = [k for k in cyc.kpis if k.unit_id in ids and k.id not in cyc.na]
+        total, missing = len(due), [k for k in due if k.id not in cyc.evidence]
+    found = [e for e in rows if q.lower() in f"{e.kpi.unit.name} {e.kpi.indicator.spec.name} {e.source_system}".lower()]
+    shown = found if c.query.get("all") else found[:25]
+    return c.render("evidence.html", enter=enter, sent=sent, check=evidence.waiting(c.db, c.user), rows=shown, hidden=len(found) - len(shown), missing=missing, total=total,
+                    rows_all=total - len(missing), q=q)
 
 
 def evidence_form(c: Ctx) -> Response:
@@ -445,12 +384,19 @@ def gate_page(c: Ctx) -> Response:
     rows.sort(key=lambda r: rank[r[1]])
     lic = [x for x in c.db.scalars(select(Licence).where(Licence.tenant_id == c.user.tenant_id).order_by(Licence.valid_to)) if x.unit_id in seen]
     reqs = c.db.scalars(select(CriticalRequirement).where(CriticalRequirement.tenant_id == c.user.tenant_id).order_by(CriticalRequirement.code)).all()
-    return c.render("gate.html", rows=rows, licences=lic, reqs=reqs, today=clock.now().date(), soon=clock.now().date() + timedelta(days=60),
+    lic = current(lic)
+    soon = clock.now().date() + timedelta(days=60)
+    return c.render("gate.html", rows=rows, licences=lic, soon_count=sum(x.valid_to < soon for x in lic), may_licence=c.can("licence.propose"), reqs=reqs, soon=soon,
                     may_report=c.can("event.report"), scores=access.sees_scores(c.user))
 
 
+def current(rows: list[Licence]) -> list[Licence]:
+    replaced = {x.replaces_id for x in rows}
+    return [x for x in rows if x.id not in replaced]
+
+
 def event_form(c: Ctx) -> Response:
-    units = [u for u in access.visible_units(c.user, "event.report") if u.level != "group"]
+    units = [u for u in access.visible_units(c.user, "event.report") if u.level != "group" and setup.active(u, clock.next_cycle())]
     if not units:
         raise Forbidden("Your role does not report incidents.")
     return c.render("event_form.html", units=units, now=clock.now() + clock.LOCAL_OFFSET)
@@ -489,9 +435,16 @@ def attention(c: Ctx) -> Response:
     if not c.can("scores.view"):
         raise Forbidden("Your role does not open this page.")
     rows = intelligence.visible_items(c.db, c.user, c.period)
-    status, basis = c.query.get("status", "open"), c.query.get("basis", "")
-    return c.render("attention.html", items=[i for i in rows if (status == "all" or i.status == status) and (not basis or i.basis == basis)], status=status,
-                    basis=basis, policy=intelligence.policy(c.db, c.user.tenant_id, c.period))
+    status, basis, where = c.query.get("status", "open"), c.query.get("basis", ""), c.query.get("unit", "")
+    seen = access.visible_units(c.user)
+    inside = {d.id for u in seen if str(u.id) == where for d in access.descendants(u)} or {u.id for u in seen}
+    rows = [i for i in rows if (status == "all" or i.status == status) and (not basis or i.basis == basis) and i.unit_id in inside]
+    groups = [("Safety gate", [i for i in rows if i.basis == "gate"]), ("Overdue actions", [i for i in rows if i.basis == "escalation"]),
+              ("Results and signals", [i for i in rows if i.basis not in ("gate", "escalation")])]
+    cyc = compute.Cycle(c.db, c.user.tenant_id, c.period)
+    missing = [k for k in cyc.kpis if k.unit_id in inside and k.id not in cyc.evidence and k.id not in cyc.na] if status in ("open", "all") and basis in ("", "record") else []
+    return c.render("attention.html", groups=[g for g in groups if g[1]], status=status, basis=basis, missing=missing, place=where, places=[(u.id, place(u)) for u in seen],
+                    policy=intelligence.policy(c.db, c.user.tenant_id, c.period))
 
 
 def item_page(c: Ctx) -> Response:
@@ -516,7 +469,9 @@ def care_page(c: Ctx) -> Response:
     if not ids:
         raise Forbidden("Your role does not open this page.")
     rows = [a for a in c.db.scalars(select(CareAction).where(CareAction.tenant_id == c.user.tenant_id).order_by(CareAction.id.desc())) if a.unit_id in ids]
-    return c.render("care.html", rows=rows, today=clock.now().date())
+    late = [a for a in rows if a.stage in intelligence.STAGES[:4]]
+    late.sort(key=lambda a: a.deadline or date.max)
+    return c.render("care.html", live=late, measuring=[a for a in rows if a.stage == "measure"], closed=[a for a in rows if a.stage == "closed"])
 
 
 def care_one(c: Ctx) -> Response:
@@ -528,8 +483,7 @@ def care_one(c: Ctx) -> Response:
         User.active, RoleAssignment.unit_id.in_(above), RoleAssignment.ends.is_(None),
         RoleAssignment.role.in_(intelligence.OWNER_ROLES)).distinct().order_by(User.name)).all()
     std = compute.Cycle(c.db, a.tenant_id, c.period).standard(a.kpi, "league")
-    return c.render("care_one.html", a=a, pts=pts, ch=ch, std=std, owners=owners, may=c.can("care.manage", a.unit) and a.stage in intelligence.STAGES[:4],
-                    today=clock.now().date())
+    return c.render("care_one.html", a=a, pts=pts, ch=ch, std=std, owners=owners, may=c.can("care.manage", a.unit) and a.stage in intelligence.STAGES[:4])
 
 
 def care_step(c: Ctx) -> Response:
@@ -542,60 +496,6 @@ def care_step(c: Ctx) -> Response:
             raise RuleError("Choose an owner and a deadline.") from None
     intelligence.advance(c.db, c.user, a, f.get("note", ""), action=f.get("action", ""), expected=f.get("expected", ""), owner=owner, deadline=deadline)
     return go(f"/care/{a.id}", "care")
-
-
-# ------------------------------------------------------------------- proposals
-
-def changes_page(c: Ctx) -> Response:
-    ids = {u.id for u in access.visible_units(c.user)}
-    if not ids:
-        raise Forbidden("Your role does not open this page.")
-    rows = [r for r in c.db.scalars(select(ChangeRequest).where(ChangeRequest.tenant_id == c.user.tenant_id).order_by(ChangeRequest.id.desc())) if r.unit_id in ids]
-    return c.render("changes.html", pending=[r for r in rows if r.status == "pending"], decided=[r for r in rows if r.status != "pending"],
-                    may_decide={r.id for r in rows if changes.may_decide(c.user, r)}, kinds=my_kinds(c))
-
-
-def my_kinds(c: Ctx) -> list[str]:
-    return [k for k, (_, group) in changes.KINDS.items() if c.can(group + ".propose")]
-
-
-def change_page(c: Ctx) -> Response:
-    r = c.get(ChangeRequest)
-    access.require(c.user, "scores.view", r.unit)
-    effect = None
-    x = next(iter(cards(c, [r.unit], c.period, "management")), None)
-    if r.kind == "weights" and x:
-        effect = (x, ggb.reweight(x["r"], r.new, x["frame"]))
-    return c.render("change.html", r=r, may=changes.may_decide(c.user, r), effect=effect)
-
-
-def change_decide(c: Ctx) -> Response:
-    r = c.get(ChangeRequest)
-    changes.decide(c.db, c.user, r, c.form.get("approve") == "yes", c.form.get("note", ""))
-    return go(f"/change/{r.id}", "decided")
-
-
-def change_form(c: Ctx) -> Response:
-    kind = c.query.get("kind", "")
-    if kind not in my_kinds(c):
-        raise Forbidden("Your role does not propose this kind of change.")
-    units = access.visible_units(c.user, changes.KINDS[kind][1] + ".propose")
-    levels = {"hospital_adjustment": {"hospital"}, "requirement": {"group"}}.get(kind, {"department", "sub_department", "unit"})
-    units = [u for u in units if u.level in levels]
-    chosen = next((u for u in units if str(u.id) == c.query.get("unit")), units[0] if len(units) == 1 else None)
-    cyc = compute.Cycle(c.db, c.user.tenant_id, clock.next_cycle())
-    kpis = [k for k in cyc.kpis if chosen and k.unit_id == chosen.id and not k.indicator.held_out]
-    reqs = c.db.scalars(select(CriticalRequirement).where(CriticalRequirement.tenant_id == c.user.tenant_id, CriticalRequirement.status == "candidate")).all()
-    return c.render("change_form.html", kind=kind, units=units, chosen=chosen, kpis=kpis, standards={k.id: cyc.standard(k, "management") for k in kpis},
-                    weights=cyc.weight_set(chosen, "management") if chosen and kind == "weights" else None, reqs=reqs, next=clock.next_cycle(),
-                    expiries=[clock.shift(clock.next_cycle(), i) for i in range(1, 13)])
-
-
-def change_propose(c: Ctx) -> Response:
-    f = c.form
-    k = c.db.get(Kpi, int(f["kpi"])) if f.get("kpi", "").isdigit() else None
-    r = changes.propose(c.db, c.user, f.get("kind", ""), c.unit(f.get("unit")), f, f.get("reason", ""), k)
-    return go(f"/change/{r.id}", "proposed")
 
 
 # ----------------------------------------------------------- compare, registry
@@ -640,44 +540,6 @@ def registry(c: Ctx) -> Response:
     return c.render("registry.html", rows=rows, where=where, std=std, q=q, pillar=pillar)
 
 
-def rules(c: Ctx) -> Response:
-    access.require(c.user, "scores.view")
-    ws = c.db.scalars(select(WeightSet).where(WeightSet.tenant_id == c.user.tenant_id, WeightSet.template.is_not(None)).order_by(WeightSet.id)).all()
-    return c.render("rules.html", row=compute.frame_row(c.db, c.user.tenant_id, c.period), templates=ws, matrix=access.MATRIX,
-                    policies=c.db.scalars(select(AttentionPolicy).where(AttentionPolicy.tenant_id == c.user.tenant_id)).all(), rule_set=spc.RULE_SET, spc=spc)
-
-
-# ----------------------------------------------------------- people and record
-
-def people(c: Ctx) -> Response:
-    if not any(p == "/people" for _, items in nav(c.user) for p, _ in items):
-        raise Forbidden("Your role does not open this page.")
-    top = access.home_unit(c.user)
-    assert top is not None
-    ids = {u.id for u in access.descendants(top)}
-    q = c.query.get("q", "").strip().lower()
-    names = {u.id: u for u in c.db.scalars(select(Unit).where(Unit.tenant_id == c.user.tenant_id))}
-    users = [u for u in c.db.scalars(select(User).where(User.tenant_id == c.user.tenant_id).order_by(User.name))
-             if any(r.unit_id in ids for r in u.roles) and (not q or q in u.name.lower() or q in u.title.lower())]
-    roles = (["staff", "hod", "quality_head"] if c.can("access.hospital") else []) + (["hospital_director", "group_quality", "council", "auditor"] if c.can("access.group") else [])
-    return c.render("people.html", users=users, names=names, roles=roles, units=[u for u in access.descendants(top)], q=q, active=access.active_roles)
-
-
-def people_change(c: Ctx) -> Response:
-    f = c.form
-    if f.get("do") == "end":
-        r = c.db.get(RoleAssignment, int(f.get("assignment", "0")))
-        if r is None or r.user.tenant_id != c.user.tenant_id:
-            raise Missing
-        access.end_grant(c.db, c.user, r)
-    else:
-        u = c.db.get(User, int(f.get("user", "0") or 0))
-        if u is None:
-            raise Missing
-        access.grant(c.db, c.user, u, f.get("role", ""), c.unit(f.get("unit")))
-    return go("/people", "access")
-
-
 def audit_page(c: Ctx) -> Response:
     access.require(c.user, "audit.view")
     st = select(AuditEvent).where(AuditEvent.tenant_id == c.user.tenant_id)
@@ -691,17 +553,19 @@ def audit_page(c: Ctx) -> Response:
     checked = audit.verify(c.db, c.user.tenant_id) if c.query.get("check") else None
     names = {u.id: u.name for u in c.db.scalars(select(Unit).where(Unit.tenant_id == c.user.tenant_id))}
     return c.render("audit.html", rows=rows[:50], more=len(rows) > 50, page=page, kind=kind, checked=checked, head=audit.head(c.db, c.user.tenant_id), names=names,
-                    kinds=["evidence", "judgement", "change", "event", "care", "item", "access", "cycle", "session"])
+                    kinds=[("evidence", "Figures"), ("judgement", "Signatures"), ("change", "Decisions"), ("event", "Critical events"), ("care", "Improvement actions"),
+                           ("item", "Attention items"), ("access", "Access"), ("setup", "Setup"), ("cycle", "Calculations"), ("session", "Signing in")])
 
 
 def search(c: Ctx) -> Response:
     q = c.query.get("q", "").strip()
-    units, kpis = [], []
+    units: list = []
+    kpis: list = []
     if len(q) >= 2 and c.can("scores.view"):
         seen = access.visible_units(c.user)
         units = [u for u in seen if q.lower() in u.name.lower()][:20]
-        kpis = c.db.scalars(select(Kpi).join(Indicator).join(MetricSpec).where(Kpi.unit_id.in_([u.id for u in seen]),
-                            func.lower(MetricSpec.name).contains(q.lower(), autoescape=True)).limit(40)).all()
+        kpis = list(c.db.scalars(select(Kpi).join(Indicator).join(MetricSpec).where(Kpi.unit_id.in_([u.id for u in seen]),
+                            func.lower(MetricSpec.name).contains(q.lower(), autoescape=True)).limit(40)))
     return c.render("search.html", q=q, units=units, kpis=kpis)
 
 
@@ -711,21 +575,20 @@ def health(c: Ctx) -> Response:
 
 
 ROUTES: list[tuple[str, str, Callable]] = [
-    ("GET", "/", home), ("POST", "/signout", signout), ("GET", "/command", command), ("GET", "/organisation", organisation),
+    ("GET", "/", overview), ("POST", "/signout", signout), ("GET", "/password", password_page), ("POST", "/password", password),
+    ("GET", "/command", lambda c: go("/")), ("GET", "/organisation", lambda c: go("/performance")), ("GET", "/performance", performance),
     ("GET", "/unit/{id:int}", unit_page), ("POST", "/judgement/{id:int}/sign", judgement_sign), ("POST", "/judgement/{id:int}/decide", judgement_decide),
     ("GET", "/score/{id:int}", score_page), ("GET", "/kpi/{id:int}", kpi_page), ("GET", "/evidence", evidence_page),
     ("GET", "/evidence/kpi/{id:int}", evidence_form), ("POST", "/evidence/kpi/{id:int}", evidence_submit), ("POST", "/evidence/{id:int}/verify", evidence_verify),
     ("GET", "/gate", gate_page), ("GET", "/event/new", event_form), ("POST", "/event/new", event_report), ("GET", "/event/{id:int}", event_page),
     ("POST", "/event/{id:int}", event_step), ("GET", "/attention", attention), ("GET", "/item/{id:int}", item_page), ("POST", "/item/{id:int}", item_step),
-    ("GET", "/care", care_page), ("GET", "/care/{id:int}", care_one), ("POST", "/care/{id:int}", care_step), ("GET", "/changes", changes_page),
-    ("GET", "/change/new", change_form), ("POST", "/change/new", change_propose), ("GET", "/change/{id:int}", change_page),
-    ("POST", "/change/{id:int}", change_decide), ("GET", "/compare", compare), ("GET", "/registry", registry), ("GET", "/rules", rules),
-    ("GET", "/people", people), ("POST", "/people", people_change), ("GET", "/audit", audit_page), ("GET", "/search", search),
+    ("GET", "/care", care_page), ("GET", "/care/{id:int}", care_one), ("POST", "/care/{id:int}", care_step), ("GET", "/compare", compare), ("GET", "/registry", registry),
+    ("GET", "/audit", audit_page), ("GET", "/search", search), *admin.ROUTES,
 ]
 
 
 def static_version() -> str:
-    return hashlib.sha256(b"".join(p.read_bytes() for p in sorted((HERE / "static").glob("*.*s")))).hexdigest()[:10]
+    return hashlib.sha256(b"".join(p.read_bytes() for p in sorted((HERE / "static").glob("*.[cj]s")))).hexdigest()[:10]
 
 
 def create_app() -> Starlette:

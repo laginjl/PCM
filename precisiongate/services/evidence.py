@@ -21,7 +21,7 @@ from ..models import (
     User,
     Validation,
 )
-from . import access, audit
+from . import access, audit, setup
 from .compute import frame_for
 from .errors import Forbidden, RuleError
 
@@ -101,6 +101,8 @@ def submit(db: Session, user: User, kpi: Kpi, period: str, raw: dict, reference:
         raise RuleError("That period has not finished yet.")
     if period < clock.shift(clock.review_period(), -1):
         raise RuleError("That period is closed. Ask the quality head to open a correction.")
+    if kpi.indicator.spec.effective_cycle > period or not setup.active(kpi.unit, period):
+        raise RuleError("This indicator was not in force in that month.")
     if not reference.strip():
         raise RuleError("Say where the figure can be found, for example the register or report name.")
     old = newest(db, kpi, period)

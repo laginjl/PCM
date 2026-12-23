@@ -271,6 +271,7 @@ Rows of nine record tables can be added but not changed or removed on PostgreSQL
 | unit_id | INTEGER | no | units.id |
 | weight | FLOAT | no |  |
 | due_day | INTEGER | no |  |
+| automatic | BOOLEAN | no |  |
 | enterer_id | INTEGER | yes | users.id |
 | owner_id | INTEGER | no | users.id |
 | reviewer_id | INTEGER | no | users.id |
@@ -286,6 +287,10 @@ Rows of nine record tables can be added but not changed or removed on PostgreSQL
 | name | VARCHAR(160) | no |  |
 | authority | VARCHAR(160) | no |  |
 | valid_to | DATE | no |  |
+| reference | VARCHAR(200) | no |  |
+| replaces_id | INTEGER | yes | licences.id |
+| recorded_at | DATETIME | yes |  |
+| change_id | INTEGER | yes | change_requests.id |
 
 ## login_sessions
 
@@ -413,6 +418,16 @@ Rows of nine record tables can be added but not changed or removed on PostgreSQL
 | name | VARCHAR(160) | no |  |
 | synthetic | BOOLEAN | no |  |
 
+## unit_activity
+
+| Field | Type | Empty allowed | Points to |
+|---|---|---|---|
+| id | INTEGER | no |  |
+| unit_id | INTEGER | no | units.id |
+| activity | FLOAT | no |  |
+| effective_cycle | VARCHAR(7) | no |  |
+| change_id | INTEGER | yes | change_requests.id |
+
 ## units
 
 | Field | Type | Empty allowed | Points to |
@@ -443,6 +458,7 @@ Rows of nine record tables can be added but not changed or removed on PostgreSQL
 | active | BOOLEAN | no |  |
 | failed_logins | INTEGER | no |  |
 | locked_until | DATETIME | yes |  |
+| must_change | BOOLEAN | no |  |
 
 ## validations
 
@@ -466,6 +482,7 @@ Rows of nine record tables can be added but not changed or removed on PostgreSQL
 | id | INTEGER | no |  |
 | tenant_id | INTEGER | no | tenants.id |
 | template | VARCHAR(40) | yes |  |
+| unit_type | VARCHAR(30) | yes |  |
 | unit_id | INTEGER | yes | units.id |
 | weights | JSON | no |  |
 | not_applicable | JSON | no |  |

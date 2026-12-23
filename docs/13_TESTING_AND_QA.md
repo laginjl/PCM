@@ -1,31 +1,34 @@
 # Testing and quality
 
-## Results on 22 December 2026
+## Results on 23 December 2026
 
 | Suite | Checks | Result |
 |---|---|---|
 | Engine, including generated property tests | 24 | Pass |
 | Services | 33 | Pass |
-| Web, permissions and a whole day end to end | 18 | Pass |
+| Setup: authority, next cycle, licences, access | 26 | Pass |
+| Web, permissions and a whole day end to end | 30 | Pass |
 | PostgreSQL: migrations, locked records, 8 writers at once, backup and restore | 7 | Pass |
 | Legacy product | 20 | Pass |
 
-Also checked: all 758 stored demo scores rebuilt identically, and links crawled for 10 roles.
+Also checked: all 379 demo judgements identical before and after the setup change, and every link opened as 12 people without an error.
 
 ## Speed
 
-One machine with 4 processor cores shared by the database, 4 web workers and the test itself, on PostgreSQL with 22 units and 17 cycles.
+One machine with 4 processor cores shared by the database, 2 web workers and the test itself, on PostgreSQL with 22 units and 17 cycles.
 
 | Measure | Result |
 |---|---|
-| Typical page, one person | 13 to 69 ms |
-| 20 people clicking without pause | half of pages within 0.2 s, 95 of 100 within 0.52 s |
+| Median page, one person | 14 to 51 ms by page. The setup progress page took about 250 ms once |
+| 20 people clicking without pause | half of pages within 0.72 s, 95 of 100 within 1.05 s |
 
-This is one small test, not a capacity claim. Larger groups, imports and long running load are not measured.
+This is one small test, not a capacity claim. Stage 1 was measured with 4 workers, so the two runs cannot be compared.
 
-## Accessibility
+## Interface
 
-axe core 4.14.1 with WCAG 2.0 to 2.2 A and AA rules on 19 screens: no faults found. Automated rules find only part of the possible problems.
+* 273 page views at 360, 390, 820, 1024, 1366, 1440 and 1920 pixels: nothing overflows.
+* axe core with WCAG A and AA rules up to 2.2 on 42 page views of 5 roles: 2 faults found and fixed, none on the second run. Automated rules find only part of the possible problems.
+* Keyboard only: sign in, skip link, report an incident, search and account menu work.
 
 ## Not done
 

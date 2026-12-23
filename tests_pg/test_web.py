@@ -7,6 +7,7 @@ from starlette.testclient import TestClient
 
 from precisiongate.models import (
     CriticalEvent,
+    Evidence,
     Judgement,
     Kpi,
     Score,
@@ -43,7 +44,7 @@ def test_nothing_opens_without_signing_in(client):
         assert r.status_code == 303 and r.headers["location"] == "/signin", path
 
 
-@pytest.mark.parametrize("login", ["ceo", "director.city", "hod.intensive.city", "quality.riverside", "staff.internal.riverside", "auditor", "board", "it"])
+@pytest.mark.parametrize("login", ["ceo", "director.city", "hod.intensive.city", "quality.riverside", "staff.internal.riverside", "auditor", "board", "council", "gquality", "it"])
 def test_no_broken_links(client, login):
     c, todo, seen = client(login), ["/"], {}
     while todo and len(seen) < 70:
@@ -60,11 +61,11 @@ def test_no_broken_links(client, login):
 def test_staff_never_see_a_score(client, db):
     c = client("staff.emergency.city")
     u = ident(db, Unit, name="Emergency")
-    for p in ("/command", "/organisation", f"/unit/{u}", f"/score/{ident(db, Score, view='league')}", "/attention", "/compare", "/care", "/changes", "/registry", "/audit", "/people"):
+    for p in ("/performance", "/admin", "/admin/units", "/admin/indicators", "/admin/licences", "/admin/system", "/rules", "/change/new?kind=unit_new", f"/unit/{u}", f"/score/{ident(db, Score, view='league')}", "/attention", "/compare", "/care", "/changes", "/registry", "/audit", "/people"):
         assert c.get(p).status_code in (403, 404), p
-    for p in ("/evidence", "/gate"):
+    for p in ("/", "/evidence", "/gate"):
         t = c.get(p).text
-        assert not re.search(r"Act now|On track|Attainment|Band \d", t)
+        assert not re.search(r"Act now|On track|Attainment|Grade|Band \d", t)
     assert c.get("/search?q=hand").text.count("/kpi/") == 0
 
 
@@ -90,7 +91,7 @@ def test_another_organisation_is_invisible(client, db):
     db.add(u)
     db.commit()
     c = client("ceo")
-    assert c.get(f"/unit/{u.id}").status_code == 404 and "Other group" not in c.get("/organisation").text
+    assert c.get(f"/unit/{u.id}").status_code == 404 and "Other group" not in c.get("/admin/units").text
     assert c.post("/event/new", data={"unit": u.id, "title": "A long enough title", "occurred": "2026-12-20T10:00"}).status_code == 404
 
 
@@ -105,7 +106,7 @@ def test_script_in_a_title_is_shown_as_text(client, db):
     u = db.scalar(select(User).where(User.login == "staff.emergency.city")).roles[0].unit_id
     r = c.post("/event/new", data={"unit": u, "title": "<script>alert(1)</script>", "description": "' or 1=1 --", "occurred": "2026-12-20T10:00", "critical": "yes"})
     assert r.headers["location"].startswith("/gate")
-    page = client("hod.emergency.city").get("/command").text
+    page = client("hod.emergency.city").get("/").text
     assert "<script>alert" not in page and "&lt;script&gt;alert" in page
 
 
@@ -128,9 +129,9 @@ def test_password_lockout_and_idle_session(client, db, monkeypatch):
     db.commit()
     c = client()
     ok = {"login": "ceo", "password": "correct horse"}
-    assert c.post("/signin", data=ok).status_code == 303 and c.get("/command").status_code == 200
+    assert c.post("/signin", data=ok).status_code == 303 and c.get("/").status_code == 200
     monkeypatch.setenv("PG_FIXED_NOW", "2026-12-22T10:31:00")
-    assert c.get("/command").status_code == 303  # idle for more than thirty minutes
+    assert c.get("/").status_code == 303  # idle for more than thirty minutes
     for _ in range(5):
         assert c.post("/signin", data=ok | {"password": "wrong"}).status_code == 401
     assert c.post("/signin", data=ok).status_code == 401  # locked
@@ -146,13 +147,106 @@ def test_a_whole_day(client, db):
     kid = int(path.split("/")[-1])
     assert staff.post(path, data={"numerator": "140", "denominator": "154", "reference": "Register"}).status_code == 303
     q = client("quality.riverside")
-    eid = re.search(r"/evidence/(\d+)/verify", q.get("/evidence").text)[1]
+    eid = ident(db, Evidence, kpi_id=kid)
+    assert f"/evidence/{eid}/verify" in q.get("/evidence").text
     assert staff.post(f"/evidence/{eid}/verify", data={"accept": "yes"}).status_code == 403
     assert q.post(f"/evidence/{eid}/verify", data={"accept": "yes"}).status_code == 303
-    assert "Tier 2" in client("ceo").get(f"/kpi/{kid}").text
+    assert "Checked" in client("ceo").get(f"/kpi/{kid}").text
     uid = db.get(Kpi, kid).unit_id
     hod = client("hod.internal.riverside")
     jid = re.search(r"/judgement/(\d+)/sign", hod.get(f"/unit/{uid}").text)[1]
     assert hod.post(f"/judgement/{jid}/sign", data={"explanation": "Seen"}).status_code == 303
     assert "Judgement signed" in client("auditor").get("/audit").text
     assert "Unbroken" in client("auditor").get("/audit?check=1").text
+
+
+def test_old_addresses_still_lead_somewhere(client):
+    c = client("ceo")
+    assert c.get("/command").headers["location"] == "/" and c.get("/organisation").headers["location"] == "/performance"
+
+
+MENU = {
+    "ceo": ["Overview", "Performance", "Attention", "Actions", "Evidence", "Admin"],
+    "hod.emergency.city": ["Overview", "Performance", "Attention", "Actions", "Evidence"],
+    "staff.emergency.city": ["Today", "Incidents", "Figures"],
+    "it": ["Admin"],
+}
+
+
+@pytest.mark.parametrize("login", MENU)
+def test_each_role_gets_its_own_menu(client, login):
+    t = client(login).get("/", follow_redirects=True).text
+    menu = t.split('<nav aria-label="Main">')[1].split("</nav>")[0]
+    assert re.findall(r"</svg><span>(\w+)", menu) == MENU[login]
+
+
+def test_the_home_page_never_hides_uncertainty_or_a_breach(client):
+    t = client("ceo").get("/").text
+    for words in ("Breach: 1", "Band ", "figures received", "provisional until a statistician", "critical requirement has failed"):
+        assert words in t, words
+
+
+def test_the_machinery_is_closed_to_everyday_users(client):
+    for login in ("hod.emergency.city", "staff.emergency.city"):
+        c = client(login)
+        for p in ("/admin", "/admin/units", "/admin/indicators", "/admin/licences", "/admin/system", "/people"):
+            assert c.get(p).status_code == 403, (login, p)
+        assert c.post("/admin/units", data={"unit": "3", "owner": "1"}).status_code == 403
+        assert c.post("/people", data={"do": "add", "name": "New Person", "title": "Nurse", "login": "new.person", "role": "staff", "unit": "3"}).status_code == 403
+
+
+def test_a_department_can_be_added_from_the_screens(client, db):
+    """Person, proposal, refusal of the proposer, approval by another, and what the next cycle shows."""
+    d = client("director.city")
+    city = db.scalar(select(Unit).where(Unit.name.contains("City")))
+    for name, login in (("Asha Pinto", "asha"), ("Ravi Bose", "ravi")):
+        r = d.post("/people", data={"do": "add", "name": name, "title": "Nurse", "login": login, "role": "staff", "unit": city.children[0].id})
+        assert r.status_code == 200 and "can sign in now" in r.text
+    a, b = (ident(db, User, login=x) for x in ("asha", "ravi"))
+    form = d.get("/change/new?kind=unit_new").text
+    assert "Asha Pinto" in form
+    r = d.post("/change/new", data={"kind": "unit_new", "unit": city.id, "name": "Second Emergency", "template": "Emergency", "activity": "300", "owner": a, "enterer": b,
+                                    "reason": "The new building opens in December."})
+    page = r.headers["location"].split("?")[0]
+    assert d.post(page, data={"approve": "yes", "note": "My own idea"}).status_code == 403
+    assert client("quality.city").post(page, data={"approve": "yes", "note": "Not my role"}).status_code == 403
+    q = client("gquality")
+    assert "Second Emergency" in q.get(page).text and q.post(page, data={"approve": "yes", "note": "Building plan seen"}).status_code == 303
+    assert "From 1 Dec 2026" in d.get("/admin/units").text
+    assert "Second Emergency" not in d.get("/").text.split("Departments")[1].split("Five pillars")[0]  # November stays as it was
+    assert client("asha").get("/").status_code == 200
+
+
+def test_an_indicator_form_reaches_the_register(client, db):
+    q = client("quality.city")
+    u = db.scalar(select(Unit).where(Unit.name == "Emergency", Unit.parent.has(Unit.name.contains("City"))))
+    staff = re.search(r'name="enterer".*?value="(\d+)"', q.get(f"/change/new?kind=indicator&unit={u.id}").text)[1]
+    data = {"kind": "indicator", "unit": u.id, "name": "Pain score written down", "definition": "Patients whose pain score is written at triage.", "relevance": "Pain is often missed.",
+            "pillar": "experience", "kind_of_figure": "proportion", "better": "higher", "numerator": "With a score", "denominator": "All patients", "floor": "60", "target": "90",
+            "source_system": "Triage sheet", "enterer": staff, "minimum_volume": "20", "chart": "p", "risk_adjustment": "None needed, a process", "reason": "Asked for by the ward."}
+    assert q.post("/change/new", data=data | {"chart": "u"}).status_code == 400
+    assert q.post("/change/new", data=data | {"floor": "95"}).status_code == 400
+    r = q.post("/change/new", data=data)
+    assert r.status_code == 303, r.text[-600:]
+    page = r.headers["location"].split("?")[0]
+    assert client("director.city").post(page, data={"approve": "yes", "note": "Agreed with the ward"}).status_code == 303
+    assert "Pain score written down" in q.get(f"/admin/indicators?unit={u.id}").text
+    assert "Pain score written down" not in client("staff.emergency.city").get("/evidence").text  # not before December
+
+
+def test_first_password_must_be_changed(client, db, monkeypatch):
+    monkeypatch.setenv("PG_ENV", "test")
+    u = db.scalar(select(User).where(User.login == "director.city"))
+    u.password_hash = auth.hash_password("a long enough secret")
+    db.commit()
+    d = client()
+    d.post("/signin", data={"login": "director.city", "password": "a long enough secret"})
+    r = d.post("/people", data={"do": "add", "name": "Asha Pinto", "title": "Nurse", "login": "asha", "role": "staff", "unit": u.roles[0].unit_id})
+    first = re.search(r'class="mono"><b>([0-9a-f-]+)<', r.text)[1]
+    c = client()
+    assert c.post("/signin", data={"login": "asha", "password": first}).status_code == 303
+    assert c.get("/evidence").headers["location"] == "/password"
+    assert c.post("/password", data={"old": first, "new": "short", "again": "short"}).status_code == 400
+    assert c.post("/password", data={"old": first, "new": "rain on the tin roof", "again": "rain on the tin roof"}).status_code == 303
+    assert c.get("/evidence").status_code == 200
+    assert first not in client().post("/signin", data={"login": "asha", "password": first}).text

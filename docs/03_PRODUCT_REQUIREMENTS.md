@@ -17,12 +17,24 @@ Status: Proposed. Column three says what exists today.
 
 ## Must have before a pilot
 
-1. Setup of units, people, indicators, standards and licences on screen
+1. Setup of units, people, indicators, standards and licences on screen (Implemented 2026-12-23)
 2. Import from Excel and CSV with a preview of what will be accepted
 3. Random verification audits aimed at lower trust tiers
 4. A printable review pack
 5. Two factor sign in, encryption and outside security testing
 6. Timing of data entry, for Article 5
+
+## Added from the blueprint review, 2026-12-23
+
+| Requirement | State |
+|---|---|
+| Hospital onboarding engine | First version Implemented |
+| Enterprise deployment architecture | Proposed. Migrations and a restore test exist |
+| Integration management | Proposed. Only `evidence.ingest` exists |
+| Executive reporting | Proposed. On screen only |
+| Implementation and support | Proposed |
+
+Positioning: Enterprise Hospital Governance and Performance Intelligence Platform.
 
 ## Later
 

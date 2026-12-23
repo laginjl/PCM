@@ -33,6 +33,7 @@ from ..models import (
     Score,
     Standard,
     Unit,
+    UnitActivity,
     Validation,
     WeightSet,
 )
@@ -124,6 +125,8 @@ class Cycle:
         self.kpis = [k for k in db.scalars(select(Kpi).join(Indicator).join(MetricSpec).where(
             Kpi.tenant_id == tenant_id, MetricSpec.status == "approved", MetricSpec.effective_cycle <= period)
             .options(selectinload(Kpi.indicator).selectinload(Indicator.spec)).order_by(Kpi.id))]
+        here = {u.id for u in self.units}
+        self.kpis = [k for k in self.kpis if k.unit_id in here]
         self.evidence = latest_evidence(db, [k.id for k in self.kpis], period)
         cs = db.scalars(select(Construct).where(Construct.evidence_id.in_([e.id for e, _ in self.evidence.values()]))
                         .order_by(Construct.id)).all()
@@ -137,8 +140,15 @@ class Cycle:
         adj = db.scalars(select(Adjustment).where(Adjustment.effective_cycle <= period)
                          .order_by(Adjustment.effective_cycle, Adjustment.id)).all()
         self.adjustments = _latest(adj, lambda a: a.unit_id)
+        act = db.scalars(select(UnitActivity).where(UnitActivity.unit_id.in_(here), UnitActivity.effective_cycle <= period)
+                         .order_by(UnitActivity.effective_cycle, UnitActivity.id)).all()
+        self.activities = _latest(act, lambda a: a.unit_id)
         self.na = {n.kpi_id for n in db.scalars(select(NotApplicable).where(
             NotApplicable.from_cycle <= period, NotApplicable.expires_cycle > period))}
+
+    def activity(self, unit: Unit) -> float:
+        got = self.activities.get(unit.id)
+        return got.activity if got else unit.activity
 
     def weight_set(self, unit: Unit, view: str) -> WeightSet:
         local = self.weights.get((None, unit.id)) if view == "management" else None
@@ -205,21 +215,24 @@ def run(db: Session, tenant_id: int, period: str, by: int | None = None, at: dat
         my_gate = gate.count(gates.get(u.id, []))
         payload: dict[str, dict] = {}
         rows: dict[str, list[Evaluated]] = {}
+        scored: dict[str, list[Kpi]] = {}
         for view in VIEWS:
             ws = c.weight_set(u, view)
             na = frozenset(ws.not_applicable)
             if own:
-                rows[view] = [c.evaluate(k, view) for k in own]
+                # the League view keeps to the group's own set, so a hospital's extra indicators cannot move its place
+                scored[view] = [k for k in own if k.indicator.core or view == "management"]
+                rows[view] = [c.evaluate(k, view) for k in scored[view]]
                 r = ggb.score_unit(rows[view], ws.weights, my_gate, c.frame, na)
                 inputs: dict = {"items": [asdict(e) | {"standard_id": c.standard(k, view).id, "evidence_id":
                                 c.evidence[k.id][0].id if k.id in c.evidence and e.applicability == "submitted" else None}
-                                for k, e in zip(own, rows[view], strict=True)]}
+                                for k, e in zip(scored[view], rows[view], strict=True)]}
             else:
                 adj = {k.id: c.adjustments[k.id].factor if k.id in c.adjustments else 1.0 for k in kids}
-                children = [ggb.Child(results[k.id, view], k.activity, adj[k.id]) for k in kids]
+                children = [ggb.Child(results[k.id, view], c.activity(k), adj[k.id]) for k in kids]
                 r = ggb.roll_up(children, ws.weights, c.frame, my_gate)
                 plain = ggb.roll_up(children, ws.weights, c.frame, my_gate, adjusted=False)
-                inputs = {"children": [{"unit_id": k.id, "judgement_id": saved[k.id].id, "activity": k.activity,
+                inputs = {"children": [{"unit_id": k.id, "judgement_id": saved[k.id].id, "activity": c.activity(k),
                                         "adjustment": adj[k.id], "result": dump(results[k.id, view])} for k in kids],
                           "unadjusted": plain.grade.points if plain.grade else None}
             inputs |= {"weights": ws.weights, "own_gate": asdict(my_gate)}
@@ -245,7 +258,7 @@ def run(db: Session, tenant_id: int, period: str, by: int | None = None, at: dat
                 pillars=dict(r.pillars), pillars_low=dict(r.pillars_low), pillars_high=dict(r.pillars_high),
                 not_applicable=sorted(r.not_applicable), weights=payload[view]["weights"], due=r.due, received=r.received,
                 capped_below=r.capped_below, unadjusted_grade=payload[view].get("unadjusted"), inputs=payload[view]))
-            for k, e in zip(own, rows.get(view, []), strict=False):
+            for k, e in zip(scored.get(view, []), rows.get(view, []), strict=True):
                 con = c.constructs.get(k.id) if e.applicability == "submitted" else None
                 ev = Evaluation(kpi_id=k.id, period=period, view=view, standard_id=c.standard(k, view).id,
                                 construct_id=con.id if con else None, applicability=e.applicability,

@@ -13,6 +13,8 @@
 | OQ 07 | Attention policy AP 1 | Product Owner, then group | Review after the first pilot cycle |
 | OQ 08 | Pilot site and protocol | Product Owner | One emergency department in shadow mode |
 | OQ 09 | Legal review, Article 32 | Health data lawyer | Before any real data |
+| OQ 10 | Authority readings AS 09 to AS 12 | Product Owner | Keep as built |
+| OQ 11 | Ownership of PCM between the author and the company | Product Owner with a lawyer | Settle before the first commercial agreement |
 
 ## Companion documents needed before a pilot
 

@@ -2,6 +2,14 @@
 
 Nothing is Released.
 
+## Stage 2 part 1, 23 December 2026, Implemented and Tested, not released
+
+* New menu, a home for each role, and all screens redesigned. Old addresses still work
+* Setup on screen: hospitals, departments, people, indicators, targets, group weights, licences
+* A first password must be changed at first sign in
+* Evidence is refused for an indicator that was not in force that month
+* Scoring formulas, signal rules and Charter authority unchanged
+
 ## Stage 1, 22 December 2026, Implemented and Tested, not released
 
 * PCM Version 2 engine: measurement, signals, gate, grade, band, roll up, League and Management views

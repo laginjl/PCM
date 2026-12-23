@@ -70,6 +70,8 @@ def refresh(db: Session, tenant_id: int, period: str) -> int:
 
     units = {u.id: u for u in c.units}
     for uid, facts in gate.facts(db, tenant_id, period, c.at, c.frame, c.limit_breaches()).items():
+        if uid not in units:
+            continue
         for f in facts:
             key = f"{f.status}:{uid}:{f.event_id or f.statement[:40]}"
             add(key, f.status, "gate", units[uid], f.statement, {"requirement": f.requirement},

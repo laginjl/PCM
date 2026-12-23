@@ -25,6 +25,7 @@ ROLES = {
     "auditor": "Auditor, read only",
     "it_admin": "System administrator",
 }
+INSIDE = ("staff", "hod", "quality_head")  # given by the hospital director; all other roles by the group chief executive
 LEADERS = {"group_ceo", "group_quality", "council", "standards_board", "hospital_director", "quality_head", "hod", "auditor"}
 
 MATRIX: dict[str, tuple[str, set[str]]] = {
@@ -38,18 +39,27 @@ MATRIX: dict[str, tuple[str, set[str]]] = {
     "event.review": ("Record the review of a critical event", {"quality_head", "hospital_director"}),
     "judgement.sign": ("Sign the judgement of a unit they own", {"hod", "hospital_director", "group_ceo"}),
     "judgement.decide": ("Decide a recorded disagreement one level up", {"hospital_director", "group_ceo"}),
-    "local.propose": ("Propose local weights, targets, floors and not applicable status", {"hod", "quality_head"}),
-    "local.decide": ("Approve or refuse local weights, targets, floors and not applicable status", {"hospital_director"}),
+    "local.propose": ("Propose local indicators, weights, targets, floors and not applicable status", {"hod", "quality_head"}),
+    "local.decide": ("Approve or refuse local indicators, weights, targets, floors and not applicable status", {"hospital_director"}),
     "department_adjustment.propose": ("Propose a department's roll up adjustment", {"hospital_director"}),
     "department_adjustment.decide": ("Approve or refuse a department's adjustment", {"group_quality"}),
     "hospital_adjustment.propose": ("Propose a hospital's roll up adjustment", {"group_ceo"}),
     "hospital_adjustment.decide": ("Approve or refuse a hospital's adjustment", {"standards_board"}),
-    "requirement.propose": ("Propose a Critical Requirement", {"group_quality"}),
-    "requirement.decide": ("Ratify Critical Requirements", {"council"}),
+    "requirement.propose": ("Propose a Critical Requirement or a core indicator", {"group_quality"}),
+    "requirement.decide": ("Ratify Critical Requirements and core indicators", {"council"}),
+    "template.propose": ("Propose League weights and group standards", {"group_ceo", "group_quality"}),
+    "template.decide": ("Approve League weights and group standards the other one proposed", {"group_ceo", "group_quality"}),
+    "structure.propose": ("Propose a new, changed or closed department", {"hospital_director"}),
+    "structure.decide": ("Approve or refuse a change to a hospital's departments", {"group_quality"}),
+    "network.propose": ("Propose a new hospital", {"group_ceo"}),
+    "network.decide": ("Approve or refuse a new hospital", {"group_quality"}),
+    "licence.propose": ("Record a statutory licence or its renewal", {"quality_head"}),
+    "licence.decide": ("Confirm a licence against its document", {"hospital_director"}),
     "care.manage": ("Move an improvement action through CARE", {"hod", "quality_head", "hospital_director"}),
     "item.set_aside": ("Set an attention item aside with a reason", {"hod", "hospital_director", "group_ceo"}),
     "access.hospital": ("Give and end access inside a hospital", {"hospital_director"}),
     "access.group": ("Give and end access at group level and to hospital directors", {"group_ceo"}),
+    "system.view": ("See the state of the system, without results", {"it_admin", "auditor", "group_ceo", "hospital_director"}),
     "audit.view": ("Read the audit trail", {"auditor", "group_quality", "group_ceo", "hospital_director"}),
 }
 
@@ -127,7 +137,7 @@ def grant(db: Session, actor: User, user: User, role: str, unit: Unit) -> RoleAs
         raise Forbidden("That person or unit is not in your organisation.")
     if user.id == actor.id:
         raise RuleError("Nobody can change their own access.")
-    if role in ("staff", "hod", "quality_head"):
+    if role in INSIDE:
         if unit.level == "group":
             raise RuleError("This role is given inside one hospital.")
         require(actor, "access.hospital", unit)
@@ -153,7 +163,7 @@ def end_grant(db: Session, actor: User, assignment: RoleAssignment) -> None:
     assert unit is not None
     if assignment.user_id == actor.id:
         raise RuleError("Nobody can change their own access.")
-    require(actor, "access.hospital" if assignment.role in ("staff", "hod", "quality_head") else "access.group", unit)
+    require(actor, "access.hospital" if assignment.role in INSIDE else "access.group", unit)
     if assignment.ends is not None:
         raise RuleError("This access has already ended.")
     assignment.ends = clock.now()

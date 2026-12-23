@@ -208,7 +208,7 @@ def seed(s: Session, first: str = FIRST, last: str = LAST) -> Tenant:
     s.add(AttentionPolicy(tenant_id=t.id, version="AP-1", status="provisional", rules=intelligence.DEFAULT_POLICY, effective_cycle=first))
     order = (CLINICAL, SAFETY, OPERATIONS, FINANCE, EXPERIENCE)
     for name, w in [*PARENTS.items(), *((n, v[1]) for n, v in TEMPLATES.items())]:
-        s.add(WeightSet(tenant_id=t.id, template=name, weights={p: x / 100 for p, x in zip(order, w, strict=True)},
+        s.add(WeightSet(tenant_id=t.id, template=name, unit_type=TEMPLATES[name][0] if name in TEMPLATES else "group" if name == "group" else "hospital", weights={p: x / 100 for p, x in zip(order, w, strict=True)},
                         not_applicable=list(TEMPLATES[name][2]) if name in TEMPLATES else [], effective_cycle=first))
     specs = {}
     for code, x in SPECS.items():
@@ -254,7 +254,7 @@ def seed(s: Session, first: str = FIRST, last: str = LAST) -> Tenant:
             clerk = person(f"staff.{short}.{key}", f"Data entry, {dept}, {short_name}", "staff", d)
             d.owner_id = hod.id
             for code, _p in [*scored, *held]:
-                k = Kpi(tenant_id=t.id, indicator_id=inds[dept, code].id, unit_id=d.id, enterer_id=None if code in FROM_SYSTEM else clerk.id,
+                k = Kpi(tenant_id=t.id, indicator_id=inds[dept, code].id, unit_id=d.id, enterer_id=None if code in FROM_SYSTEM else clerk.id, automatic=code in FROM_SYSTEM,
                         owner_id=hod.id, reviewer_id=quality.id, approver_id=director.id)
                 s.add(k)
                 s.flush()
@@ -283,17 +283,17 @@ def seed(s: Session, first: str = FIRST, last: str = LAST) -> Tenant:
             if k.enterer_id is None:
                 evidence.ingest(s, k, period, c, x[8], f"Monthly extract, {clock.label(period)}")
                 continue
-            e = evidence.submit(s, s.get(User, k.enterer_id), k, period, c, f"{x[8]}, {clock.label(period)}")
+            e = evidence.submit(s, s.get_one(User, k.enterer_id), k, period, c, f"{x[8]}, {clock.label(period)}")
             if not (period == last and (key, dept, code) in UNVERIFIED):
                 at(nxt, 8)
-                evidence.verify(s, s.get(User, k.reviewer_id), e, True, "Checked against the source register.")
+                evidence.verify(s, s.get_one(User, k.reviewer_id), e, True, "Checked against the source register.")
         at(nxt, 12)
         cycle.refresh(s, t.id, period)
         _story(s, t, units, kpis, who, period, nxt)
         if period < last:
             at(nxt, 20)
             for j in s.scalars(select(Judgement).where(Judgement.tenant_id == t.id, Judgement.period == period, Judgement.current)):
-                judging.sign(s, s.get(User, j.unit.owner_id), j, "Reviewed in the monthly meeting.", False)
+                judging.sign(s, s.get_one(User, j.unit.owner_id), j, "Reviewed in the monthly meeting.", False)
         s.commit()
         period = nxt
     _today(s, t, units, kpis, who, last)

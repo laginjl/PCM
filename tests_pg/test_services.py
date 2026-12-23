@@ -333,8 +333,8 @@ def test_access_grants(db, who, unit):
 def test_staff_and_administrators_hold_no_governance_power(who):
     for login in ("it", "staff.emergency.city"):
         held = {a for a in access.MATRIX if access.can(who[login], a)}
-        assert held <= {"evidence.enter", "event.report"}
-    assert {a for a in access.MATRIX if access.can(who["auditor"], a)} == {"scores.view", "league.view", "audit.view"}
+        assert held <= {"evidence.enter", "event.report", "system.view"}
+    assert {a for a in access.MATRIX if access.can(who["auditor"], a)} == {"scores.view", "league.view", "audit.view", "system.view"}
 
 
 def test_no_unverified_entry_claims_a_higher_tier(db):
