@@ -10,9 +10,13 @@ Earlier founder decisions are in `DECISIONS.md`. Where they differ from PCM Vers
 | D 04 | 2026-12-22 | Pages made on the server | Speed on old desktops, small attack surface | Proposed |
 | D 05 | 2026-12-22 | Evidence and results are added, never rewritten | Articles 9, 25 and 26 | Implemented |
 | D 06 | 2026-12-22 | Audit sealed with a key outside the database | Administrators must not alter outcomes silently | Implemented |
-| D 07 | 2026-12-22 | A department head cannot change weights alone | Articles 23 and 24 | Pending the Product Owner |
+| D 07 | 2026-12-22 | A department head cannot change weights alone | Articles 23 and 24 | Approved 2026-12-23 |
 | D 10 | 2026-12-23 | Six menu items built around the working day | Founder's redesign mandate | Implemented |
 | D 11 | 2026-12-23 | Method closed by default, uncertainty always shown | Simple must not mislead, Articles 18 and 21 | Implemented |
-| D 12 | 2026-12-23 | Setup changes use the same change control as rules | Articles 24 and 25 | Implemented, authority readings AS 09 to AS 12 pending |
+| D 12 | 2026-12-23 | Setup changes use the same change control as rules | Articles 24 and 25 | Implemented, authority readings AS 09 to AS 12 Approved 2026-12-23 |
 | D 08 | 2026-12-22 | No AI in stage 1 | Rules and audit must be stable first | Implemented |
 | D 09 | 2026-12-22 | Last seen time of a session is written at most once a minute | A write on every page made readers queue | Tested |
+| D 13 | 2026-12-23 | Contract an independent healthcare statistician | Article 18 | Approved, not yet appointed |
+| D 14 | 2026-12-23 | Council with at least two senior clinicians for the Critical Requirements | Article 8 | Approved, not yet formed |
+| D 15 | 2026-12-23 | No safety minimum for non clinical units for now | The Charter sets none | Approved |
+| D 16 | 2026-12-23 | First pilot in one emergency department, shadow mode | Article 33 | Approved, site not chosen |

@@ -4,16 +4,16 @@
 
 | Id | Question | Who decides | Recommendation |
 |---|---|---|---|
-| OQ 01 | Statistical sign off of the band | Healthcare statistician | Appoint now |
-| OQ 02 | Final Critical Requirements | Council | At least two senior clinicians and the quality lead |
+| OQ 01 | Statistical sign off of the band | Healthcare statistician | Approved 2026-12-23: appoint one. Not yet appointed |
+| OQ 02 | Final Critical Requirements | Council | Approved 2026-12-23: form the council. Not yet formed |
 | OQ 03 | Members of the interim board | Product Owner | Include one independent senior clinician, as Article 34 says |
-| OQ 04 | CF 01, weights changed by a department head alone | Product Owner | Keep the Charter rule |
-| OQ 05 | Safety minimum for non clinical units | Council | None until decided, shown openly |
+| OQ 04 | CF 01, weights changed by a department head alone | Product Owner | Closed 2026-12-23: keep the Charter rule |
+| OQ 05 | Safety minimum for non clinical units | Council | Closed 2026-12-23: none for now |
 | OQ 06 | Conversion of activity units | Group quality lead | Fix in the companion document |
 | OQ 07 | Attention policy AP 1 | Product Owner, then group | Review after the first pilot cycle |
-| OQ 08 | Pilot site and protocol | Product Owner | One emergency department in shadow mode |
+| OQ 08 | Pilot site and protocol | Product Owner | Approved 2026-12-23: one emergency department in shadow mode. Site and protocol open |
 | OQ 09 | Legal review, Article 32 | Health data lawyer | Before any real data |
-| OQ 10 | Authority readings AS 09 to AS 12 | Product Owner | Keep as built |
+| OQ 10 | Authority readings AS 09 to AS 12 | Product Owner | Closed 2026-12-23: approved as built |
 | OQ 11 | Ownership of PCM between the author and the company | Product Owner with a lawyer | Settle before the first commercial agreement |
 
 ## Companion documents needed before a pilot
