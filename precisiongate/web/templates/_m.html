@@ -15,7 +15,7 @@
 {% macro cells(x) %}<td>{{ gate(x.r.gate) }}</td><td class="nw"><span class="grade">{{ number(x) }}</span>{{ verdict(x) }}</td><td class="nw">{{ band(x) }} <small class="mute">{{ x.r.band[0]|round|int }} to {{ x.r.band[1]|round|int }}</small></td>{% endmacro %}
 {% macro why(x) %}
 {%- set r = x.r %}
-{%- if not r.grade %}<p>The grade is withheld because {{ r.missing_pillars|pillar_names }} has no figures this cycle. Missing is never counted as poor and never filled with a guess.</p>
+{%- if not r.grade %}<p>The grade is withheld because {{ r.missing_pillars|pillar_names }} {{ 'have' if r.missing_pillars|length > 1 else 'has' }} no figures this cycle. Missing is never counted as poor and never filled with a guess.</p>
 {%- elif not x.reliable %}<p>Only {{ r.received }} of {{ r.due }} figures arrived. Below {{ (100*x.frame.completeness_minimum)|int }}% the grade is not reliable.</p>{% endif %}
 {%- if r.grade and r.grade.capped_by %}<p><b>Held down by the floor rule.</b> Without it the grade would read {{ (100*r.grade.uncapped)|points }}. {{ r.grade.capped_by|pillar_names }} is under its floor, and strength elsewhere cannot make up for that.</p>{% endif %}
 {%- if r.capped_below %}<p>{{ r.capped_below }} unit{{ 's' if r.capped_below > 1 }} beneath this one {{ 'have' if r.capped_below > 1 else 'has' }} a pillar under its floor, which holds the grade there down. The figures at this level do not show that on their own.</p>{% endif %}
