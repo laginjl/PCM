@@ -7,8 +7,8 @@
 | Engine, including generated property tests | 24 | Pass |
 | Services | 33 | Pass |
 | Setup: authority, next cycle, licences, access | 26 | Pass |
-| Web, permissions and a whole day end to end | 31 | Pass |
-| PostgreSQL: migrations, locked records, 8 writers at once, backup and restore | 7 | Pass |
+| Web, permissions and a whole day end to end | 34 | Pass |
+| PostgreSQL: migrations, locked records, 8 writers at once, backup and restore | 8 | Pass |
 | Legacy product | 20 | Pass |
 
 Also checked: all 379 demo judgements identical before and after the setup change, and every link opened as 12 people without an error.

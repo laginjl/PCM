@@ -14,12 +14,15 @@ def url() -> str:
 
 @lru_cache(maxsize=4)
 def engine_for(u: str) -> Engine:
-    e = create_engine(u, connect_args={"check_same_thread": False} if u.startswith("sqlite") else {},
-                      pool_pre_ping=not u.startswith("sqlite"))
-    if u.startswith("sqlite"):
-        @event.listens_for(e, "connect")
-        def _pragmas(conn, _):
-            conn.execute("PRAGMA foreign_keys=ON")
+    if not u.startswith("sqlite"):
+        # Nothing may wait for ever: not for a connection, a lock or one statement.
+        return create_engine(u, pool_pre_ping=True, pool_timeout=10, connect_args={
+            "connect_timeout": 5, "options": "-c statement_timeout=30000 -c lock_timeout=10000"})
+    e = create_engine(u, connect_args={"check_same_thread": False})
+
+    @event.listens_for(e, "connect")
+    def _pragmas(conn, _):
+        conn.execute("PRAGMA foreign_keys=ON")
     return e
 
 

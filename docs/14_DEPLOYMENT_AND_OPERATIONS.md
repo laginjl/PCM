@@ -24,7 +24,9 @@ PG_ENV=demo PG_DATABASE_URL=sqlite:////tmp/pg.db uvicorn --factory precisiongate
 
 ## Browser demo
 
-`tools/browser_demo/build.py` packs the same application to run inside a web page, with no server. It is for showing, not for use.
+`tools/browser_demo/build.py` packs the same application to run inside a web page, with no server. It is for showing, not for use. Serve the output folder with any web server, for example `python -m http.server`. It cannot run by opening the file directly.
+
+The page retries a broken download twice, offers a way out when an answer takes over 25 seconds, notices when the program inside has stopped, and follows the browser's own Back and Forward.
 
 ## To settle with the pilot hospital
 

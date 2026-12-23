@@ -258,3 +258,47 @@ def test_a_trend_never_joins_months_scored_under_different_rules():
     whole, cut = figures.trend(rows[:4]), figures.trend(rows, frozenset({"2026-08"}))
     assert whole.count("<polyline") == 1 and cut.count("<polyline") == 2 and 'class="break"' in cut
     assert "October 2026 withheld" in cut and figures.trend(rows[4:]) == ""
+
+
+def test_typed_text_is_never_run_as_code(client, db):
+    """Every free text a person can type is shown as text, on every page that repeats it."""
+    bad = '"><img src=x onerror=alert(1)><script>alert(1)</script>'
+    k = db.scalar(select(Kpi).join(User, Kpi.enterer_id == User.id).where(User.login == "staff.internal.riverside").order_by(Kpi.id))
+    for table, column in ((Unit, "name"), (User, "name"), (User, "title"), (CriticalEvent, "title"), (CriticalEvent, "description"), (Evidence, "reference")):
+        row = db.scalar(select(table).where(table.id == k.unit_id)) if table is Unit else db.scalar(select(table).order_by(table.id.desc()))
+        if table is User:
+            row = k.enterer
+        setattr(row, column, bad)
+    db.commit()
+    shown = 0
+    for login in ("ceo", "director.riverside", "quality.riverside", "staff.internal.riverside", "auditor"):
+        c, todo, seen = client(login), ["/", "/search?q=%22%3E%3Cimg", f"/unit/{k.unit_id}", f"/kpi/{k.id}", "/gate", "/people", "/audit", "/evidence", "/admin/units"], set()
+        while todo and len(seen) < 60:
+            u = todo.pop(0)
+            if u in seen:
+                continue
+            seen.add(u)
+            r = c.get(u, follow_redirects=True)
+            assert "<img src=x" not in r.text and "<script>alert" not in r.text, (login, u)
+            shown += "&lt;img src=x" in r.text
+            todo += [h.replace("&amp;", "&") for h in re.findall(r'href="(/[^"#]*)"', r.text)]
+    assert shown > 10
+
+
+def test_a_crash_shows_a_plain_page_and_saves_nothing(client, monkeypatch, caplog):
+    from starlette.testclient import TestClient as T
+
+    from precisiongate.web import app as web
+    c = client("ceo")
+    monkeypatch.setattr(web.compute, "frame_for", lambda *a: 1 / 0)
+    r = T(c.app, base_url="http://pg", cookies=c.cookies, raise_server_exceptions=False).get("/")
+    ref = re.search(r"reference: (\w{8})", r.text)
+    assert r.status_code == 500 and ref and ref[1] in caplog.text and "ZeroDivision" not in r.text and "Content-Security-Policy" in r.headers
+    r = c.get("/no/such/page")
+    assert r.status_code == 404 and "nothing at this address" in r.text and "Content-Security-Policy" in r.headers
+
+
+def test_a_watched_indicator_opens(client, db):
+    k = next(k for k in db.scalars(select(Kpi)) if k.indicator.held_out)
+    r = client("ceo").get(f"/kpi/{k.id}")
+    assert r.status_code == 200 and "Watched, never scored" in r.text and "Not judged" in r.text

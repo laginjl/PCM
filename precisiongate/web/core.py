@@ -1,7 +1,9 @@
 """What every page shares: the request, the menu, the headers and one transaction for each request."""
 from __future__ import annotations
 
+import logging
 import math
+import secrets
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -36,6 +38,7 @@ from ..services.errors import Forbidden, RuleError
 from . import figures
 
 HERE = Path(__file__).parent
+log = logging.getLogger("precisiongate")
 COOKIE = "pg_session"
 OK = {
     "signed": "Signed. Your name and the time are in the record.",
@@ -230,6 +233,24 @@ def view(fn: Callable[[Ctx], Response], public: bool = False):
                 db.rollback()
                 return ctx.render("message.html", 400, title="Not recorded", text=str(e))
     return endpoint
+
+
+def fault(code: int, title: str, text: str) -> Response:
+    """A page that needs no database and no user, for when either may be the trouble."""
+    return headers(HTMLResponse(env.get_template("fault.html").render(title=title, text=text), code))
+
+
+async def crashed(request: Request, exc: Exception) -> Response:
+    """The visitor gets a reference and no detail. The detail is in the server log under the same reference."""
+    ref = secrets.token_hex(4).upper()
+    log.error("reference %s, %s %s", ref, request.method, request.url.path, exc_info=exc)
+    again = "" if request.method == "GET" else " Before you send it again, check whether your last step was recorded."
+    return fault(500, "Something went wrong", f"PrecisionGate could not finish this.{again} If it happens again, tell your administrator this reference: {ref}.")
+
+
+async def refused(_: Request, exc: Exception) -> Response:
+    code = getattr(exc, "status_code", 400)
+    return fault(code, "Not found" if code == 404 else "Not possible", "There is nothing at this address." if code == 404 else "PrecisionGate could not read this request.")
 
 
 def go(path: str, ok: str = "") -> Response:

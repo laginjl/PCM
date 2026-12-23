@@ -91,7 +91,7 @@ def trend(rows: list[tuple[str, float | None, float, float]], breaks: frozenset[
         last = i == len(rows) - 1
         out.append(f'<circle class="mark{" last" if last else ""}" cx="{x(i)}" cy="{y(r[1])}" r="{(5 if last else 3) if wide else (4 if last else 2.2)}"/>')
         if wide:
-            out.append(f'<text x="{x(i)}" y="{y(r[1]) - 10}" text-anchor="middle"{" class=\"now\"" if last else ""}>{int(r[1] + 1e-6)}</text>')
+            out.append(f'<text x="{x(i)}" y="{y(r[1]) - 10}" text-anchor="middle" class="{"now" if last else "past"}">{int(r[1] + 1e-6)}</text>')
     if wide:
         out += [f'<text x="{x(i)}" y="{h - 3}" text-anchor="middle">{clock.label(r[0])[:3]}</text>' for i, r in enumerate(rows)]
     return Markup("".join(out) + "</svg>")

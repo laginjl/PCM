@@ -9,6 +9,9 @@ Status: controls below are Implemented where stated. No outside security test or
 * Posts from another site refused. Content policy blocks outside and inline scripts.
 * Authority and customer scope checked on the server.
 * Audit chain sealed with `PG_AUDIT_KEY`, which must be kept outside the database.
+* Every value a person types is written as text. A test types code into six fields and opens the pages that repeat them, as five people.
+* A crash shows a plain page with a reference. The detail goes to the server log only.
+* No connection, lock or statement can wait without an end: 5, 10 and 30 seconds.
 * PostgreSQL triggers refuse change or removal on nine record tables.
 
 ## What the seal does not cover

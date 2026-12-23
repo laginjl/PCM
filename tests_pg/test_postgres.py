@@ -84,3 +84,11 @@ def test_backup_and_restore(pg, tmp_path):
         e.dispose()
     finally:
         subprocess.run([f"{bin_}/dropdb", *host, "pg_restored"], check=True, env=env)
+
+
+def test_nothing_can_wait_for_ever(pg):
+    with pg.session() as s:
+        assert s.scalar(text("show statement_timeout")) == "30s" and s.scalar(text("show lock_timeout")) == "10s"
+        s.execute(text("set statement_timeout = 200"))
+        with pytest.raises(DBAPIError):
+            s.execute(text("select pg_sleep(5)"))

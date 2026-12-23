@@ -28,7 +28,14 @@
     }
   });
   document.addEventListener('change', e => { if (e.target.dataset?.go !== undefined) e.target.form.requestSubmit(); });
-  document.addEventListener('submit', () => { dirty = false; });
+  // A second click on the same button must not send the same report twice.
+  let sent = new WeakSet(); const free = () => { sent = new WeakSet(); };
+  addEventListener('pageshow', free); document.addEventListener('pg:again', free);
+  document.addEventListener('submit', e => {
+    if (e.target.method !== 'post') return;
+    if (sent.has(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    dirty = false; const f = e.target; sent.add(f); setTimeout(() => sent.delete(f), 15000);
+  });
 
   // A long form shows only the fields that belong to the chosen kind of figure. Without this script all of them stay visible.
   const fitted = () => {
@@ -51,6 +58,6 @@
       requestAnimationFrame(step);
     });
   };
-  fitted(); count(); document.addEventListener('pg:page', () => { fitted(); count(); });
+  fitted(); count(); document.addEventListener('pg:page', () => { dirty = false; fitted(); count(); });
   addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 })();

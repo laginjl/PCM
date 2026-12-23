@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 from starlette.applications import Starlette
+from starlette.exceptions import HTTPException
 from starlette.responses import Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
@@ -52,7 +53,20 @@ from ..services import (
 )
 from ..services.errors import Forbidden, RuleError
 from . import admin
-from .core import COOKIE, HERE, Ctx, Missing, cards, env, go, opens, place, view
+from .core import (
+    COOKIE,
+    HERE,
+    Ctx,
+    Missing,
+    cards,
+    crashed,
+    env,
+    go,
+    opens,
+    place,
+    refused,
+    view,
+)
 
 # ------------------------------------------------------------------- sign in
 
@@ -338,7 +352,7 @@ def kpi_page(c: Ctx) -> Response:
     pts, ch = compute.chart(c.db, k, c.period)
     cyc = compute.Cycle(c.db, k.tenant_id, c.period)
     held = k.indicator.held_out
-    now = {} if held else {v: c.db.scalar(select(Evaluation).where(Evaluation.kpi_id == k.id, Evaluation.period == c.period, Evaluation.view == v)
+    now = dict.fromkeys(compute.VIEWS) if held else {v: c.db.scalar(select(Evaluation).where(Evaluation.kpi_id == k.id, Evaluation.period == c.period, Evaluation.view == v)
                                           .order_by(Evaluation.id.desc()).limit(1)) for v in compute.VIEWS}
     ev = c.db.scalars(select(Evidence).where(Evidence.kpi_id == k.id).order_by(Evidence.id.desc()).limit(8)).all()
     cons = dict(compute.series(c.db, k, c.period))
@@ -613,7 +627,8 @@ def create_app() -> Starlette:
     routes = [Route(p, view(fn), methods=[m]) for m, p, fn in ROUTES]
     routes += [Route("/signin", view(signin_page, public=True), methods=["GET"]), Route("/signin", view(signin, public=True), methods=["POST"]),
                Route("/health", view(health, public=True), methods=["GET"])]
-    return Starlette(routes=[*routes, Mount("/static", StaticFiles(directory=HERE / "static"))])
+    return Starlette(routes=[*routes, Mount("/static", StaticFiles(directory=HERE / "static"))],
+                     exception_handlers={HTTPException: refused, Exception: crashed})
 
 
 app = create_app()

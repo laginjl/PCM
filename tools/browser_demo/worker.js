@@ -50,12 +50,32 @@ async def call(method, target, body, referer):
                'query_string': query.encode(), 'root_path': '', 'headers': head, 'server': ('demo', 80), 'client': ('browser', 0)}, receive, send)
     return [out['status'], out['location'], out['body'].decode()]
 `;
-let call;
+let call, loaded = 0;
+// A download that stalls for 30 seconds or breaks is tried again, twice.
+async function download(name) {
+  for (let turn = 1; ; turn++) {
+    const stop = new AbortController(), parts = []; let timer, size = 0;
+    const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), 30000); };
+    try {
+      alive();
+      const r = await fetch(base + name, { signal: stop.signal });
+      if (!r.ok) throw new Error(String(r.status));
+      for (const reader = r.body.getReader(); ;) {
+        const { done, value } = await reader.read(); if (done) break;
+        alive(); parts.push(value); size += value.length; loaded += value.length; postMessage({ loaded });
+      }
+      return JSON.parse(await new Blob(parts).text());
+    } catch {
+      loaded -= size;
+      if (turn === 3) throw new Error('A part of it could not be downloaded. Please check the internet connection and try again.');
+      await new Promise(r => setTimeout(r, 1000 * turn));
+    } finally { clearTimeout(timer); }
+  }
+}
 const ready = (async () => {
   const step = text => postMessage({ step: text });
   step('Loading the program');
-  const got = Promise.all(files.map(async n => { const r = await fetch(base + n); if (!r.ok) throw new Error(n + ' ' + r.status); return r.json(); }));
-  const [libs, app, db, python] = await got;
+  const [libs, app, db, python] = await Promise.all(files.map(download));
   const py = await loadPyodide({ indexURL: base + 'py/', stdLibURL: URL.createObjectURL(zip(python)) });
   step('Preparing the hospitals');
   const put = (path, data) => { py.FS.mkdirTree(path.slice(0, path.lastIndexOf('/'))); py.FS.writeFile(path, data); };
@@ -65,7 +85,7 @@ const ready = (async () => {
   await py.runPythonAsync(BRIDGE);
   call = py.globals.get('call');
   postMessage({ ready: true });
-})().catch(e => postMessage({ failed: String(e) }));
+})().catch(e => postMessage({ failed: e.message || String(e) }));
 let queue = ready;
 onmessage = ({ data: m }) => {
   queue = queue.then(async () => {
@@ -74,9 +94,10 @@ onmessage = ({ data: m }) => {
       for (let i = 0; i < 5; i++) {
         const p = await call(method, path, body || '', referer || '/');
         const [status, location, html] = p.toJs(); p.destroy();
-        if (status !== 303) { postMessage({ id: m.id, status, html, path }); return; }
+        if (status !== 303) { postMessage({ id: m.id, status, html, path, method }); return; }
         [method, path, body] = ['GET', location, ''];
       }
+      throw new Error('Too many redirects');
     } catch (e) { postMessage({ id: m.id, status: 500, html: '', path, error: String(e) }); }
   });
 };
