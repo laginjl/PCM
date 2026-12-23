@@ -32,7 +32,7 @@ The order follows a working day: how are we doing, what needs me, what is being 
 * Pillars and indicators are thick bars. The likely range stays visible under each pillar bar.
 * A trend line stops where the scoring rules changed, so months that cannot be compared are never joined (Article 22).
 * Movement: numbers count up, bars grow and lines draw once. All of it stops for people who ask their computer for less motion.
-* Not brought back from the prototype: rings that rate named staff, which Articles 9 and 27 do not allow, and the AI coordinator, which waits for its own stage.
+* Not brought back from the prototype: rings that rate named staff, because Article 27 allows no ranking of staff, and the AI coordinator, which waits for its own stage.
 * Every status has an icon and a word.
 * Desktop first from 1366 by 768, tested from 360 to 1920 pixels. `/` moves to search, Escape closes the account menu.
 
