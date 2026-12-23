@@ -63,11 +63,11 @@
   history.scrollRestoration = 'manual';
 
   async function go(method, path, body = '', to = {}) {
-    if (busy) { if (to.pop) next = to.pop; return; }
+    if (busy) { if (method === 'GET') next = [path, to]; return; } // the latest page asked for wins, as in any browser
     busy = true; $('busy').hidden = false; requestAnimationFrame(() => $('busy').classList.add('on'));
     const m = await ask({ method, path, body, referer: here });
     clearTimeout(slow); busy = false; $('stuck').hidden = true; $('busy').classList.remove('on'); $('busy').hidden = true;
-    if (m.error) { // the page stays as it was, with everything typed into it
+    if (m.error) { next = null; // the page stays as it was, with everything typed into it
       console.error(m.error); root.querySelector('.fault')?.remove();
       const box = document.createElement('div'); box.className = 'fault'; box.setAttribute('role', 'alert');
       box.textContent = 'Something went wrong and this step was not completed. What you typed is still here. Please try again.';
@@ -85,7 +85,7 @@
     const top = root.querySelector('.top');
     if (top && depth > 0) { const b = document.createElement('button'); b.className = 'alt'; b.type = 'button'; b.textContent = 'Back'; b.onclick = () => history.back(); top.prepend(b); }
     document.dispatchEvent(new Event('pg:page')); scrollTo(0, to.pop?.y || 0); root.querySelector('[autofocus]')?.focus();
-    if (next) { const pop = next; next = null; go('GET', pop.path, '', { pop }); }
+    if (next) { const [p, how] = next; next = null; go('GET', p, '', how); }
   }
   addEventListener('popstate', ({ state }) => { if (live && state?.path) go('GET', state.path, '', { pop: state }); });
   document.addEventListener('click', e => {
