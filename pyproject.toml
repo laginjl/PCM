@@ -6,5 +6,9 @@ requires-python = ">=3.11"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
-testpaths = ["tests"]
+testpaths = ["tests", "tests_pg"]
 filterwarnings = ["ignore::DeprecationWarning"]
+
+[[tool.mypy.overrides]]
+module = ["openpyxl.*", "segno.*"]
+ignore_missing_imports = true

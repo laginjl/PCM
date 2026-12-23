@@ -1,0 +1,47 @@
+# PrecisionGate with its own PostgreSQL. Copy settings.example to settings, fill it in, then:
+#   docker compose --env-file deploy/settings -f deploy/compose.yaml up -d --build
+# Put a web server with a certificate in front of port 8000. Never open it to a network without one.
+name: precisiongate
+services:
+  database:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: precisiongate
+      POSTGRES_USER: owner
+      POSTGRES_PASSWORD: ${OWNER_PASSWORD:?}
+    volumes: [records:/var/lib/postgresql/data]
+    healthcheck:
+      test: pg_isready -U owner -d precisiongate
+      interval: 3s
+      retries: 20
+    restart: unless-stopped
+  prepare:  # tables first, as the owner
+    build: {context: .., dockerfile: deploy/Dockerfile}
+    image: precisiongate
+    command: alembic -c alembic_pg.ini upgrade head
+    environment:
+      PG_DATABASE_URL: postgresql+psycopg://owner:${OWNER_PASSWORD:?}@database/precisiongate
+    depends_on: {database: {condition: service_healthy}}
+  permissions:  # then the program's own user, which owns nothing
+    image: postgres:16
+    command: ["psql", "-v", "ON_ERROR_STOP=1", "-v", "password='${APP_PASSWORD:?}'", "-f", "/app_role.sql"]
+    environment: {PGHOST: database, PGUSER: owner, PGDATABASE: precisiongate, PGPASSWORD: "${OWNER_PASSWORD:?}"}
+    volumes: ["./app_role.sql:/app_role.sql:ro"]
+    depends_on: {prepare: {condition: service_completed_successfully}}
+  program:
+    image: precisiongate
+    environment:
+      PG_DATABASE_URL: postgresql+psycopg://precisiongate_app:${APP_PASSWORD:?}@database/precisiongate
+      PG_AUDIT_KEY: ${PG_AUDIT_KEY:?}
+      PG_SECRET_KEY: ${PG_SECRET_KEY:?}
+    ports: ["127.0.0.1:8000:8000"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=4)"
+      interval: 30s
+    depends_on: {permissions: {condition: service_completed_successfully}}
+    restart: unless-stopped
+volumes: {records: {}}

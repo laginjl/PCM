@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block title %}Guide{% endblock %}{% block main %}<div class="head"><div><h1>Guide</h1><p class="lead">The few steps that belong to your role.</p></div></div>
+{% for title, lines in steps %}<section><h2>{{ title }}</h2><ol class="chain">{% for l in lines %}<li>{{ l }}</li>{% endfor %}</ol></section>{% endfor %}
+{% if words %}<section><h2>Words you will meet</h2><dl class="d words">{% for w, text in words %}<dt><b>{{ w }}</b></dt><dd>{{ text }}</dd>{% endfor %}</dl></section>{% endif %}
+<section><h2>Privacy</h2><p>Never write a patient's name, phone number or identity number. Use the hospital case reference only. PrecisionGate never ranks a member of staff.</p></section>{% endblock %}

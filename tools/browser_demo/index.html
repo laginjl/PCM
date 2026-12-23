@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en" data-demo="yes"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PrecisionGate working demo</title>
+<meta name="claude:search" content="Working demonstration of PrecisionGate, a hospital governance platform built on Precision Care Management. Choose a person, from group chief executive to data entry staff, then see what needs attention, enter evidence, sign judgements, decide proposals, handle critical events, run improvement actions, and set up hospitals, departments and people for an invented three hospital group. Navy and white desktop application. Also known as the PCM software demo or Gate Grade Band demo.">
+<link rel="stylesheet" href="static/app.css">
+<style>:root{color-scheme:light}
+#load{min-height:100vh;background:#142238;color:#e4ebf5;display:grid;place-content:center;padding:32px;gap:18px}#load img{width:280px;max-width:80vw}#load p{margin:0;font-size:1.1rem}
+#bar{height:6px;border-radius:3px;background:#263a55;overflow:hidden}#bar i{display:block;height:100%;width:8%;background:#438be8;transition:width .6s}
+#busy{position:fixed;inset:0 0 auto;height:3px;background:#438be8;z-index:20;transform:scaleX(0);transform-origin:left;transition:transform .5s}#busy.on{transform:scaleX(.8)}
+#load[hidden],#stuck[hidden]{display:none}#size{min-height:1.5em;color:#a9bdd8}#again{justify-self:start;background:#fff;color:#142238}
+#stuck{position:fixed;right:24px;bottom:24px;z-index:30;max-width:360px;background:#fff;border:1px solid #c3cddb;border-radius:14px;padding:18px 20px;box-shadow:0 14px 40px #14223840}#stuck p{margin:6px 0 14px}
+.fault{background:#fdf3e7;color:#7a3d05;border:1px solid #e8c79c;border-radius:10px;padding:12px 16px;margin-bottom:18px;font-weight:500}
+@media(prefers-reduced-motion:reduce){#busy,#bar i{transition:none}}</style></head>
+<body><div id="busy" hidden></div><div id="load"><img src="static/logo-horizontal-white.svg" alt="PrecisionGate"><div id="bar"><i></i></div><p id="say" role="status">Loading the program</p><p id="hint">The whole application runs inside this page. The first start takes about ten to thirty seconds.</p><p id="size" aria-hidden="true"></p><button id="again" type="button" hidden>Try again</button></div>
+<div id="stuck" role="alertdialog" aria-labelledby="why" aria-describedby="what" hidden><b id="why"></b><p id="what">Starting again puts the invented hospitals back as they were at the beginning.</p><button id="wait" type="button" class="alt">Keep waiting</button> <button id="fresh" type="button">Start again</button></div><div id="app"></div>
+<script src="static/app.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id), root = $('app'), waiting = new Map();
+  const QUIET = 40000, SLOW = 25000; // how long without a word before the visitor is offered a way out
+  const widths = { 'Loading the program': 30, 'Preparing the hospitals': 65, 'Starting PrecisionGate': 85 };
+  let w, here = '/', depth = 0, n = 0, busy = false, next = null, live = false, quiet, slow;
+
+  // ---- starting, and starting again
+  const offer = (say, hint) => { $('say').textContent = say; $('hint').textContent = hint; $('again').hidden = false; };
+  const heard = () => { clearTimeout(quiet); quiet = setTimeout(() => offer('This is taking longer than usual.', 'You can keep waiting, or start the download again.'), QUIET); };
+  const failed = text => { clearTimeout(quiet); w.terminate(); offer('The demo could not start.', text); };
+  function start() {
+    w?.terminate(); waiting.clear(); clearTimeout(slow); live = busy = false; next = null;
+    $('stuck').hidden = $('busy').hidden = $('again').hidden = true; $('load').hidden = false; root.replaceChildren();
+    $('say').textContent = 'Loading the program'; $('bar').firstChild.style.width = '8%';
+    $('hint').textContent = 'The whole application runs inside this page. The first start takes about ten to thirty seconds.';
+    w = new Worker('worker.js', { type: 'module' }); heard();
+    w.onerror = e => live ? trouble(true) : failed(e.message || 'Please try a current version of Chrome, Edge, Safari or Firefox.');
+    w.onmessage = ({ data: m }) => {
+      if (m.id) { waiting.get(m.id)?.(m); waiting.delete(m.id); return; }
+      if (m.failed) return failed(m.failed);
+      if (m.ready) { clearTimeout(quiet); live = true; go('GET', '/signin', '', { at: 0 }); return; }
+      heard();
+      if (m.loaded) $('size').textContent = (m.loaded / 1e6).toFixed(0) + ' MB loaded';
+      if (m.step) { $('again').hidden = true; $('say').textContent = m.step; $('bar').firstChild.style.width = widths[m.step] + '%'; }
+    };
+  }
+  // ---- when an answer does not come
+  function trouble(dead) {
+    clearTimeout(slow);
+    $('why').textContent = dead ? 'The demo has stopped working.' : 'This is taking longer than it should.';
+    $('wait').hidden = dead; $('stuck').hidden = false; (dead ? $('fresh') : $('wait')).focus();
+  }
+  const patience = () => { clearTimeout(slow); slow = setTimeout(trouble, SLOW, false); };
+  $('wait').onclick = () => { $('stuck').hidden = true; patience(); };
+  $('fresh').onclick = $('again').onclick = start;
+  const ask = q => new Promise(r => { q.id = ++n; waiting.set(q.id, r); patience(); w.postMessage(q); });
+
+  // ---- pages. The server escapes every value it writes. This removes anything that could run all the same.
+  function clean(html) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    doc.querySelectorAll('script,noscript,iframe,object,embed,base,meta,link').forEach(e => e.remove());
+    doc.querySelectorAll('*').forEach(e => { for (const { name, value } of [...e.attributes]) if (/^on/i.test(name) || /^\s*(javascript|data):/i.test(value)) e.removeAttribute(name); });
+    doc.querySelectorAll('img[src^="/"]').forEach(i => i.setAttribute('src', i.getAttribute('src').slice(1)));
+    return doc.body.childNodes;
+  }
+  const remember = (how, at, path, y) => { try { history[how]({ pg: at, path, y }, ''); } catch { /* the page still works, only the browser's own Back does not */ } };
+  history.scrollRestoration = 'manual';
+
+  async function go(method, path, body = '', to = {}) {
+    if (busy) { if (method === 'GET') next = [path, to]; return; } // the latest page asked for wins, as in any browser
+    busy = true; $('busy').hidden = false; requestAnimationFrame(() => $('busy').classList.add('on'));
+    const m = await ask({ method, path, body, type: to.type, referer: here });
+    clearTimeout(slow); busy = false; $('stuck').hidden = true; $('busy').classList.remove('on'); $('busy').hidden = true;
+    if (m.error) { next = null; // the page stays as it was, with everything typed into it
+      console.error(m.error); root.querySelector('.fault')?.remove();
+      const box = document.createElement('div'); box.className = 'fault'; box.setAttribute('role', 'alert');
+      box.textContent = 'Something went wrong and this step was not completed. What you typed is still here. Please try again.';
+      (root.querySelector('main') || root).prepend(box); scrollTo(0, 0); document.dispatchEvent(new Event('pg:again')); return;
+    }
+    $('load').hidden = true;
+    const seen = m.path.replace(/([?&])ok=\w+&?/, '$1').replace(/[?&]$/, ''), gone = scrollY;
+    if (to.pop) { depth = to.pop.pg; here = seen; }
+    else if (m.method === 'GET') { // an answer to a form that was refused is not a place to come back to
+      if (to.at === 0 || here.startsWith('/signin')) { depth = to.at ?? depth; remember('replaceState', depth, seen, 0); }
+      else if (seen !== here) { remember('replaceState', depth, here, gone); remember('pushState', ++depth, seen, 0); }
+      here = seen;
+    }
+    root.replaceChildren(...clean(m.html));
+    const top = root.querySelector('.top');
+    if (top && depth > 0) { const b = document.createElement('button'); b.className = 'alt'; b.type = 'button'; b.textContent = 'Back'; b.onclick = () => history.back(); top.prepend(b); }
+    document.dispatchEvent(new Event('pg:page')); scrollTo(0, to.pop?.y || 0); root.querySelector('[autofocus]')?.focus();
+    if (next) { const [p, how] = next; next = null; go('GET', p, '', how); }
+  }
+  // A file made by the program goes to the visitor through the page that hosts this demo.
+  async function save(a, path) {
+    if (busy) return;
+    const say = text => { const s = root.querySelector('[data-saved]'); if (s) s.textContent = text; };
+    busy = true; const m = await ask({ method: 'GET', path, referer: here }); clearTimeout(slow); busy = false; $('stuck').hidden = true;
+    if (m.error || !m.file) { say('The sheet could not be made. Please try again.'); return; }
+    const downloads = await window.claude?.use('downloads');
+    if (!downloads) { say('Downloads are not available where this demo is open. They work in the installed product.'); return; }
+    try { await downloads.save({ filename: m.file, data: new Blob([m.data], { type: m.type }) }); say('Saved. Fill in the blue cells, then bring the file back.'); } catch { say('The download was not completed.'); }
+  }
+  addEventListener('popstate', ({ state }) => { if (live && state?.path) go('GET', state.path, '', { pop: state }); });
+  document.addEventListener('click', e => {
+    const a = e.target.closest('a[href]'); if (!a) return; const h = a.getAttribute('href');
+    if (a.dataset.save !== undefined) { e.preventDefault(); save(a, h); return; }
+    if (h.startsWith('#')) { e.preventDefault(); const t = root.querySelector(h); if (t) { t.tabIndex = -1; t.focus(); } return; }
+    if (h.startsWith('/')) { e.preventDefault(); go('GET', h); } else if (h.startsWith('http://demo/')) { e.preventDefault(); go('GET', h.slice(11)); }
+  });
+  document.addEventListener('submit', e => {
+    e.preventDefault(); const f = e.target, all = new FormData(f, e.submitter?.name ? e.submitter : undefined);
+    if (f.enctype === 'multipart/form-data') { const r = new Response(all), type = r.headers.get('content-type'); r.arrayBuffer().then(b => go('POST', f.getAttribute('action'), new Uint8Array(b), { type })); return; }
+    const d = new URLSearchParams(all);
+    const to = f.getAttribute('action') || here.split('?')[0];
+    f.method === 'post' ? go('POST', to, d.toString()) : go('GET', to + '?' + d);
+  });
+  start();
+}
+</script></body></html>
